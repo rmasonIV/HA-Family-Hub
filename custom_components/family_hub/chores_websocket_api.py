@@ -3919,7 +3919,245 @@ async def ws_privacy_mode_disable_with_pin(hass: HomeAssistant, connection: webs
     connection.send_result(msg["id"], {"enabled": False})
 
 
+def _dashboard_profiles(rewards):
+    return rewards.get("dashboard_profiles", {})
+
+
+def _dashboard_can_select(connection, rewards, profile_id):
+    profile = _dashboard_profiles(rewards).get(profile_id)
+    user = connection.user
+    if not profile or not profile.get("enabled", True) or not user:
+        return False
+    if user.is_admin or profile.get("ha_user_id") == user.id:
+        return True
+    return profile["role"] in ("child", "pet") and rewards.get("dashboard_kiosk_user") == user.id
+
+
+def _dashboard_state(connection, rewards):
+    profiles = _dashboard_profiles(rewards)
+    admin = bool(connection.user and connection.user.is_admin)
+    visible = {key for key in profiles if _dashboard_can_select(connection, rewards, key)}
+    children = {key for key in visible if profiles[key]["role"] == "child"}
+    cards = []
+    for key, profile in profiles.items():
+        if not admin and key not in visible:
+            continue
+        card = {field: profile[field] for field in ("name", "role", "avatar", "color", "enabled")}
+        card.update(id=key, icon=profile.get("icon"))
+        if key in children:
+            card.update(coins=reward_engine.available_balance(rewards, key), paused_until=profile.get("paused_until"))
+        if key in visible and profile["role"] == "parent":
+            card["todo_entity"] = profile.get("todo_entity")
+        if admin:
+            card.update(ha_user_id=profile.get("ha_user_id"), todo_entity=profile.get("todo_entity"),
+                        paused_until=profile.get("paused_until"))
+        cards.append(card)
+    chores = []
+    history = {key: [] for key in children}
+    if children or admin:
+        for chore_id, chore in rewards.get("dashboard_chores", {}).items():
+            recent = chore.get("history", [])
+            last = None
+            if recent:
+                last = {field: recent[-1][field] for field in ("profile_id", "at", "status", "title", "coins")}
+                last["name"] = profiles[last["profile_id"]]["name"]
+            chores.append({field: value for field, value in chore.items() if field != "history"} | {"id": chore_id, "last": last})
+            for entry in recent:
+                if entry["profile_id"] in history:
+                    history[entry["profile_id"]].append({"title": entry["title"], "at": entry["at"], "status": entry["status"]})
+    for key, entries in history.items():
+        history[key] = sorted(entries, key=lambda entry: entry["at"], reverse=True)[:10]
+    catalog = reward_engine.list_catalog(rewards) if children or admin else []
+    requests = [row for row in rewards.get("requests", []) if admin or row["user_id"] in children]
+    if not admin:
+        requests = [{key: row[key] for key in ("user_id", "catalog_item_id", "title", "cost_stars", "status")}
+                    for row in requests]
+    result = {"profiles": cards, "chores": chores, "history": history,
+              "catalog": [row for row in catalog if admin or not row.get("paused")],
+              "requests": requests, "parent": admin}
+    if admin:
+        result["kiosk_user"] = rewards.get("dashboard_kiosk_user")
+    return result
+
+
+@websocket_api.websocket_command({vol.Required("type"): "family_hub/dashboard_tasks/get_state"})
+@websocket_api.async_response
+async def ws_dashboard_tasks_state(hass, connection, msg):
+    entry = _entry_data_or_error(hass, connection, msg["id"])
+    if entry is not None:
+        connection.send_result(msg["id"], _dashboard_state(connection, entry["rewards"]["dashboard_tasks"]))
+
+
+_DASHBOARD_TEXT = vol.All(str, vol.Length(max=240))
+_DASHBOARD_ID = vol.All(str, vol.Length(min=1, max=80))
+_DASHBOARD_COINS = vol.All(int, vol.Range(min=0, max=9999))
+_DASHBOARD_OPS = {
+    "submit": {vol.Required("profile_id"): _DASHBOARD_ID, vol.Required("item_id"): _DASHBOARD_ID,
+               vol.Required("occurrence"): vol.All(int, vol.Range(min=0))},
+    "request": {vol.Required("profile_id"): _DASHBOARD_ID, vol.Required("item_id"): _DASHBOARD_ID},
+    "approve_chores": {vol.Required("occurrences"): vol.All([{
+        vol.Required("item_id"): _DASHBOARD_ID, vol.Required("occurrence"): vol.All(int, vol.Range(min=0)),
+    }], vol.Length(max=100))},
+    "reopen": {vol.Required("item_id"): _DASHBOARD_ID,
+               vol.Required("occurrence"): vol.All(int, vol.Range(min=0))},
+    "return_chore": {vol.Required("item_id"): _DASHBOARD_ID,
+                     vol.Required("occurrence"): vol.All(int, vol.Range(min=0))},
+    "save_chore": {vol.Optional("item_id"): _DASHBOARD_ID, vol.Required("title"): _DASHBOARD_TEXT,
+                   vol.Required("coins"): _DASHBOARD_COINS, vol.Required("expectation"): _DASHBOARD_TEXT,
+                   vol.Required("icon"): vol.Match(r"^mdi:[a-z0-9-]{1,64}$")},
+    "save_reward": {vol.Optional("item_id"): _DASHBOARD_ID, vol.Required("title"): _DASHBOARD_TEXT,
+                    vol.Required("coins"): _DASHBOARD_COINS},
+    "pause_reward": {vol.Required("item_id"): _DASHBOARD_ID, vol.Required("paused"): bool},
+    "retire_reward": {vol.Required("item_id"): _DASHBOARD_ID},
+    "review_reward": {vol.Required("item_id"): _DASHBOARD_ID,
+                      vol.Required("decision"): vol.In(("approve", "decline", "fulfill"))},
+    "adjust": {vol.Required("profile_id"): _DASHBOARD_ID, vol.Required("delta"): vol.All(int, vol.Range(min=-9999, max=9999)),
+               vol.Required("reason"): _DASHBOARD_TEXT},
+    "pause_requests": {vol.Required("profile_id"): _DASHBOARD_ID, vol.Required("until"): vol.Any(None, vol.All(int, vol.Range(min=0, max=4102444800)))},
+    "save_profile": {vol.Optional("profile_id"): _DASHBOARD_ID, vol.Required("name"): _DASHBOARD_TEXT,
+                     vol.Required("role"): vol.In(("parent", "child", "pet")), vol.Required("enabled"): bool,
+                     vol.Required("avatar"): vol.In(("dad", "mom", "girl", "boy", "pet")),
+                     vol.Required("color"): vol.Match(r"^#[0-9a-fA-F]{6}$"),
+                     vol.Optional("icon"): vol.Match(r"^mdi:[a-z0-9-]{1,64}$"),
+                     vol.Optional("ha_user_id"): _DASHBOARD_ID, vol.Optional("todo_entity"): vol.Match(r"^todo\.[a-z0-9_]+$")},
+    "set_kiosk": {vol.Required("user_id"): vol.Any(_DASHBOARD_ID, None)},
+}
+
+
+def _dashboard_apply(rewards, op, data, actor):
+    profiles = rewards.setdefault("dashboard_profiles", {})
+    chores = rewards.setdefault("dashboard_chores", {})
+    target = data.get("item_id")
+    profile_id = data.get("profile_id")
+    profile = profiles.get(profile_id)
+    now = dt_util.utcnow().isoformat()
+    if op == "request":
+        return reward_engine.request_reward(rewards, profile_id, target)
+    elif op == "save_profile":
+        if profile_id and (not profile or profile["role"] != data["role"]):
+            raise reward_engine.RewardError("invalid_profile", "A saved profile keeps its role.")
+        if not profile_id and len(profiles) >= 16:
+            raise reward_engine.RewardError("profile_limit", "The dashboard supports up to 16 profiles.")
+        values = {key: value for key, value in data.items() if key != "profile_id"}
+        values["name"] = values["name"].strip()
+        if not values["name"]:
+            raise reward_engine.RewardError("invalid_profile", "Enter a profile name.")
+        values["paused_until"] = (profile or {}).get("paused_until")
+        profiles[profile_id or "fh_profile_" + secrets.token_hex(8)] = values
+    elif op == "set_kiosk":
+        rewards["dashboard_kiosk_user"] = data["user_id"]
+    elif op == "save_chore":
+        title = data["title"].strip()
+        if not title or (target and target not in chores):
+            raise reward_engine.RewardError("invalid_chore", "Enter a name for an existing or new chore.")
+        if not target and len(chores) >= 100:
+            raise reward_engine.RewardError("chore_limit", "The dashboard supports up to 100 shared chores.")
+        chore = chores.setdefault(target or "fh_chore_" + secrets.token_hex(8), {"history": [], "open": True, "occurrence": 0})
+        chore.update(title=title, coins=data["coins"], expectation=data["expectation"].strip(), icon=data["icon"])
+    elif op in ("submit", "reopen", "return_chore"):
+        chore = chores.get(target)
+        if (not chore or (op == "submit") != chore["open"]
+                or data["occurrence"] != chore.get("occurrence", 0)):
+            raise reward_engine.RewardError("chore_changed", "This chore has already changed.")
+        if op != "submit":
+            expected = "pending" if op == "return_chore" else "approved"
+            last = chore["history"][-1]
+            if last["status"] != expected:
+                raise reward_engine.RewardError("chore_changed", "This completion has already changed.")
+            if op == "return_chore":
+                last["status"] = "declined"
+            chore.update(open=True, occurrence=chore.get("occurrence", 0) + 1)
+        else:
+            chore["open"] = False
+            chore["history"].append({"profile_id": profile_id, "at": now, "status": "pending",
+                                      "title": chore["title"], "coins": chore["coins"]})
+            chore["history"] = chore["history"][-100:]
+    elif op == "approve_chores":
+        for selection in data["occurrences"]:
+            chore = chores.get(selection["item_id"])
+            if not chore or chore["open"] or selection["occurrence"] != chore.get("occurrence", 0):
+                continue
+            row = chore["history"][-1]
+            if row["status"] != "pending":
+                continue
+            reward_engine.add_stars(rewards, row["profile_id"], row["coins"], reason=row["title"],
+                                    source=reward_engine.LEDGER_SOURCE_CHORE_APPROVED)
+            row.update(status="approved", approved_by=actor, approved_at=now)
+    elif op == "review_reward":
+        reward_engine.review_reward_request(rewards, target, data["decision"], actor)
+    elif op == "save_reward" and not target:
+        reward_engine.add_catalog_item(rewards, data["title"], data["coins"], requires_fulfillment=True)
+    elif op in ("save_reward", "pause_reward", "retire_reward"):
+        item = next((item for item in reward_engine.list_catalog(rewards) if item["id"] == target), None)
+        if item is None:
+            raise reward_engine.RewardError("not_found", "This reward is unavailable.")
+        if op == "retire_reward":
+            reward_engine.delete_catalog_item(rewards, target)
+        elif op == "pause_reward":
+            item["paused"] = data["paused"]
+        else:
+            reward_engine.update_catalog_item(rewards, target, title=data["title"], cost_stars=data["coins"])
+    elif op in ("pause_requests", "adjust"):
+        if not profile or profile["role"] != "child":
+            raise reward_engine.RewardError("invalid_profile", "Select a child profile.")
+        if op == "pause_requests":
+            profile["paused_until"] = data["until"]
+        else:
+            reason = data["reason"].strip()
+            if not reason or not data["delta"] or reward_engine.available_balance(rewards, profile_id) + data["delta"] < 0:
+                raise reward_engine.RewardError("invalid_adjustment", "Enter a reason and an adjustment that leaves enough for pending requests.")
+            reward_engine.add_stars(rewards, profile_id, data["delta"], reason=reason)
+            rewards["ledger"][-1]["actor"] = actor
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "family_hub/dashboard_tasks/act",
+    vol.Required("op"): vol.In(tuple(_DASHBOARD_OPS)),
+    vol.Required("data"): dict,
+})
+@websocket_api.async_response
+async def ws_dashboard_tasks_act(hass, connection, msg):
+    entry = _entry_data_or_error(hass, connection, msg["id"])
+    if entry is None:
+        return
+    op = msg["op"]
+    try:
+        data = vol.Schema(_DASHBOARD_OPS[op])(msg["data"])
+    except vol.Invalid:
+        connection.send_error(msg["id"], "invalid_input", "Check the Family Tasks settings and try again.")
+        return
+    rewards = entry["rewards"]["dashboard_tasks"]
+    user = connection.user
+    profile_id = data.get("profile_id")
+    if op in ("request", "submit"):
+        allowed = _dashboard_can_select(connection, rewards, profile_id) and _dashboard_profiles(rewards)[profile_id]["role"] == "child"
+    else:
+        allowed = bool(user and user.is_admin)
+    if not allowed:
+        connection.send_error(msg["id"], "forbidden", "This account cannot perform this Family Tasks action.")
+        return
+    if op == "set_kiosk" and data["user_id"]:
+        kiosk = await hass.auth.async_get_user(data["user_id"])
+        if not kiosk or kiosk.is_admin or not kiosk.is_active or kiosk.system_generated:
+            connection.send_error(msg["id"], "invalid_kiosk", "Choose an active, non-admin Home Assistant user.")
+            return
+    try:
+        request = _dashboard_apply(rewards, op, data, user.id)
+    except reward_engine.RewardError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    await _save_rewards(hass, entry)
+    if request:
+        hass.bus.async_fire("family_hub_reward_requested", {
+            "request_id": request["id"], "profile_id": request["user_id"],
+            "title": request["title"], "coins": request["cost_stars"],
+        })
+    connection.send_result(msg["id"], _dashboard_state(connection, rewards))
+
+
 ALL_COMMANDS = (
+    ws_dashboard_tasks_state,
+    ws_dashboard_tasks_act,
     ws_list_chores,
     ws_chores_schedule,
     ws_create_chore,

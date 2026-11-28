@@ -206,6 +206,7 @@ function normalizeConfig(input, warnings = []) {
     school_lunch_mode:option('school_lunch_mode', ['automatic','today','next']),
     school_lunch_transition:validTransition ? transition : '15:00',
     school_lunch_day_panel:config.school_lunch_day_panel === true,
+    profiles:config.profiles === true,
     actions:list('actions', id => isEntityId(id) && Object.hasOwn(ACTIONS,domainOf(id)) && id, MAX_ITEMS),
     widgets:list('widgets', widgetKey, MAX_ITEMS),
     weather_entity:weatherEntity,
@@ -357,6 +358,77 @@ small,.muted{color:#627083}.notice{padding:10px 14px;background:#e6f3ff;border-r
 .quick-preview{display:flex;align-items:center;gap:6px;padding:0 8px;white-space:nowrap;font:inherit;cursor:pointer}
 .quick-preview ha-icon{flex:none;--mdc-icon-size:20px}
 .quick-header button:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
+#profiles {margin-bottom:8px}
+#profiles-toggle {flex:none;min-width:0;text-align:left;font-weight:600;cursor:pointer}
+#profiles-toggle[aria-expanded=true] {flex:1}
+#profiles-toggle::after {margin-left:8px}
+#profile-previews {display:flex;min-width:0;overflow-x:auto}
+#profile-previews[hidden] {display:none}
+#profile-previews button {display:inline-flex;align-items:center;gap:4px;padding:0 6px;white-space:nowrap;cursor:pointer}
+.profile-icon {flex:none;--mdc-icon-size:20px}
+#profiles-toggle::after {content:'⌃';float:right}
+#profiles-toggle[aria-expanded=false]::after {content:'⌄'}
+#profile-buttons[hidden] {display:none}
+#profile-buttons button,.profile-nav button {display:inline-flex;align-items:center;gap:6px;min-height:44px}
+#profile-dialog {width:min(620px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto}
+#profile-dialog h3 {margin:0}
+#profile-dialog .action-button {min-height:44px}
+#profile-notice:empty {display:none}
+.profile-list {display:grid;gap:8px;list-style:none;padding:0}
+.profile-row {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;border:1px solid var(--fh-border);border-radius:8px;padding:10px;overflow-wrap:anywhere}
+.profile-row p {margin:4px 0}
+.profile-row ha-icon {vertical-align:middle;--mdc-icon-size:20px}
+.profile-nav {display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.chore-quest {background:#252831;color:#f6f7fb;border-top:4px solid var(--profile-color);border-radius:8px;padding:12px}
+.chore-quest .profile-row {background:#30343f;border-color:#555c69}
+.chore-quest .action-button {background:color-mix(in srgb,var(--profile-color) 65%,white);color:#202631}
+.chore-quest .action-button[aria-pressed=false] {background:#30343f;color:#fff}
+.reward-shortfall {color:#ffafac;font-weight:650}
+#profile-body details {margin:6px 0}
+#profile-body summary {cursor:pointer;padding:5px 0}
+.profile-form {display:grid;gap:8px;border:1px solid var(--fh-border);border-radius:8px;padding:10px;margin:8px 0}
+.profile-form label {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.profile-form :is(input,select,textarea) {max-width:100%;font:inherit}
+@container (max-width:410px) {.profile-row {grid-template-columns:minmax(0,1fr)}.profile-row .action-button {justify-self:start}}
+.block-avatar {
+  --hair:#403027;--skin:#e3af84;
+  position:relative;display:inline-block;flex:none;width:34px;height:34px;overflow:hidden;
+  background:color-mix(in srgb,var(--profile-color) 54%,white);border-radius:8px;
+  vertical-align:middle;
+}
+.block-avatar[data-avatar=mom] {--hair:#5d342d;--skin:#dca27c}
+.block-avatar[data-avatar=girl] {--hair:#36252e;--skin:#b77c55}
+.block-avatar[data-avatar=boy] {--hair:#4c3223;--skin:#edb98f}
+.avatar-head {
+  position:absolute;z-index:1;top:6px;left:9px;width:16px;height:16px;border-radius:2px;
+  background:linear-gradient(to right,transparent 80%,#0002 80%),var(--skin);
+  box-shadow:0 -3px var(--hair),0 1px #0002;
+}
+.avatar-head::before {
+  content:"";position:absolute;top:6px;left:4px;width:2px;height:3px;background:#28222a;
+  box-shadow:6px 0 #28222a;
+}
+.avatar-head::after {
+  content:"";position:absolute;top:11px;left:6px;width:5px;height:2px;
+  border-radius:0 0 3px 3px;background:#743c36;
+}
+[data-avatar=mom] .avatar-head {box-shadow:-3px 2px var(--hair),3px 2px var(--hair),0 -3px var(--hair)}
+[data-avatar=girl] .avatar-head {box-shadow:-4px 4px var(--hair),4px 4px var(--hair),0 -3px var(--hair)}
+[data-avatar=boy] .avatar-head {border-top:3px solid var(--hair);box-sizing:border-box}
+[data-avatar=dad] .avatar-head::after {box-shadow:0 1px 0 1px var(--hair)}
+.avatar-shirt {
+  position:absolute;top:23px;left:10px;width:14px;height:11px;border-radius:2px 2px 0 0;background:var(--profile-color);
+  box-shadow:-5px 2px color-mix(in srgb,var(--profile-color) 80%,#233041),5px 2px color-mix(in srgb,var(--profile-color) 80%,#233041);
+}
+.profile-coins {display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.profile-coins i {
+  position:relative;display:inline-block;width:15px;height:15px;flex:none;background:#e4bb54;
+  clip-path:polygon(25% 0,75% 0,100% 25%,100% 75%,75% 100%,25% 100%,0 75%,0 25%);
+}
+.profile-coins i::after {
+  content:"";position:absolute;inset:5px;background:#6b4b12;transform:rotate(20deg);
+}
+
 .widget-grid{display:grid;gap:12px}
 .widget-grid{grid-template-columns:minmax(0,1fr)}
 .widget-grid[data-count="2"],.widget-grid[data-count="4"]{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -616,7 +688,14 @@ small,.muted,.day-event summary .description-preview {color:var(--secondary-text
 @container (max-width:380px) {
   .calendar-surround .month-day-top .forecast-icon {inline-size:12px;block-size:12px}
 }
-</style><main><p id="config-status" class="muted" role="status" hidden></p><section class="quick-actions" aria-label="Quick Actions" id="quick-actions">
+</style><main><p id="config-status" class="muted" role="status" hidden></p><section class="quick-actions" aria-label="Profiles" id="profiles" hidden>
+  <div class="quick-header"><button type="button" id="profiles-toggle" aria-label="Profiles" aria-expanded="true" aria-controls="profile-buttons">Profiles</button><div id="profile-previews" hidden></div></div>
+  <div class="action-grid" id="profile-buttons" aria-live="polite"></div>
+  <dialog id="profile-dialog" aria-labelledby="profile-dialog-title">
+    <header><h3 id="profile-dialog-title">Family Tasks</h3><form method="dialog"><button class="action-button" aria-label="Close Family Tasks">×</button></form></header>
+    <p id="profile-notice" role="status" aria-live="polite"></p><div id="profile-body"></div>
+  </dialog>
+</section><section class="quick-actions" aria-label="Quick Actions" id="quick-actions">
   <div class="quick-header">
     <button type="button" id="quick-toggle" aria-controls="quick-controls" aria-expanded="true">Quick Actions</button>
     <div class="quick-previews" id="quick-previews" hidden></div>
@@ -1051,6 +1130,324 @@ function mountClimateAction(controls, host, id) {
     }
   }
   return update;
+}
+
+function mountProfiles(root, host) {
+  const ribbon = root.getElementById('profiles');
+  if (!host.config.profiles) return {refresh(){}, stop(){}};
+  ribbon.hidden = false;
+  const buttons = root.getElementById('profile-buttons');
+  const previews = root.getElementById('profile-previews');
+  const dialog = root.getElementById('profile-dialog');
+  const body = root.getElementById('profile-body');
+  const notice = root.getElementById('profile-notice');
+  const label = root.getElementById('profile-dialog-title');
+  const toggle = root.getElementById('profiles-toggle');
+  const money = (amount, prefix = '') => `<span class="profile-coins"><i aria-hidden="true"></i>${prefix}${amount} coins</span>`;
+  const button = (action, text, id = '') => `<button type="button" class="action-button" data-action="${action}" data-key="${escapeText(id)}">${text}</button>`;
+  const names = {parent:'Parent', child:'Child', pet:'Pet', dad:'Dad', mom:'Mom', girl:'Girl', boy:'Boy'};
+  const options = (items, selected) => items.map(([id, name]) =>
+    `<option value="${escapeText(id)}" ${id === selected ? 'selected' : ''}>${escapeText(name)}</option>`).join('');
+  const avatar = profile => profile.avatar === 'pet' ? '<span aria-hidden="true">🐾</span>' :
+    `<span class="block-avatar" data-avatar="${profile.avatar}" style="--profile-color:${profile.color}" aria-hidden="true"><i class="avatar-head"></i><i class="avatar-shirt"></i></span>`;
+  const profileIcon = profile => `<ha-icon class="profile-icon" icon="${escapeText(profile.icon || (profile.role === 'pet' ? 'mdi:paw' : 'mdi:account-circle-outline'))}" aria-hidden="true"></ha-icon>`;
+  const status = {pending:'Waiting for approval', approved:'Approved', declined:'Declined', fulfilled:'Fulfilled'};
+  const time = value => new Intl.DateTimeFormat(undefined, {
+    dateStyle:'medium', timeStyle:'short', timeZone:host.hass?.config?.time_zone || undefined
+  }).format(new Date(value));
+  const row = (text, action = '') => `<li class="profile-row"><div>${text}</div>${action}</li>`;
+  const list = rows => `<ul class="profile-list">${rows.join('')}</ul>`;
+  const send = message => host.hass.callWS(message);
+  let state, selected, identity, pending, loaded = false, stopped = false, busy = false;
+  let tab = 'chores';
+  let users = [];
+  let todos = [];
+
+  toggle.onclick = () => {
+    buttons.hidden = !buttons.hidden;
+    toggle.setAttribute('aria-expanded', String(!buttons.hidden));
+    previews.hidden = !buttons.hidden;
+  };
+
+  function drawRibbon() {
+    const summaries = (state?.profiles || []).filter(profile => profile.enabled).map(profile =>
+      button('profile', `${profileIcon(profile)}${escapeText(profile.name)}${profile.role === 'child' ? ` <span>${profile.coins} coins</span>` : ''}`, profile.id)).join('');
+    buttons.innerHTML = summaries;
+    previews.innerHTML = summaries;
+    if (state?.parent) buttons.insertAdjacentHTML('beforeend', button('settings','Parent settings'));
+    if (!buttons.children.length) buttons.textContent = 'No profiles are available for this account.';
+  }
+
+  async function refresh(force = false) {
+    const userId = host.hass?.user?.id;
+    if (stopped || !userId) return;
+    if (identity !== userId) {
+      identity = userId;
+      loaded = false;
+      state = undefined;
+      pending = undefined;
+      previews.replaceChildren();
+      if (dialog.open) dialog.close();
+      buttons.textContent = 'Loading profiles…';
+    }
+    if (pending || (loaded && !force)) return pending;
+    const request = (async () => {
+      try {
+        const next = await send({type:'family_hub/dashboard_tasks/get_state'});
+        if (stopped || identity !== userId) return;
+        const changed = !loaded || JSON.stringify(state) !== JSON.stringify(next);
+        state = next;
+        loaded = true;
+        if (changed) {
+          drawRibbon();
+          if (dialog.open && selected !== 'settings' && !busy) draw();
+        }
+      } catch (error) {
+        if (!stopped && identity === userId && !loaded) buttons.textContent = error.message || 'Could not load profiles.';
+      }
+    })();
+    pending = request;
+    try { await request; } finally { if (pending === request) pending = undefined; }
+  }
+
+  function childView(profile) {
+    const chores = () => list(state.chores.map(chore => {
+      const last = chore.last;
+      return row(`<strong><ha-icon icon="${chore.icon}"></ha-icon> ${escapeText(chore.title)} ${money(chore.open ? chore.coins : last.coins,'+')}</strong>
+        ${chore.expectation ? `<details><summary>Expectation</summary>${escapeText(chore.expectation)}</details>` : ''}
+        ${last ? `<p>Last done by ${escapeText(last.name)} · ${time(last.at)}</p>` : ''}`,
+        chore.open ? button('submit','Mark done',chore.id) : `<span>${status[last.status]}</span>`);
+    }));
+    const rewards = () => {
+      const requests = state.requests.filter(item => item.user_id === profile.id);
+      const waiting = state.chores.filter(item => !item.open && item.last.profile_id === profile.id && item.last.status === 'pending')
+        .reduce((sum, item) => sum + item.last.coins, 0);
+      const paused = profile.paused_until > Date.now()/1000;
+      return `${paused ? `<p>Reward requests paused until ${time(profile.paused_until * 1000)}.</p>` : ''}
+        ${waiting ? `<p>${money(waiting)} waiting for chore approval</p>` : ''}
+        ${list(state.catalog.filter(item => !item.paused).map(item => {
+          const shortfall = item.cost_stars - profile.coins;
+          const requested = requests.some(request => request.catalog_item_id === item.id && request.status === 'pending');
+          return row(`<strong>${escapeText(item.title)}</strong><p>${money(item.cost_stars)}</p>`,
+            requested ? status.pending : paused ? '' : shortfall > 0 ?
+              `<span class="reward-shortfall">${shortfall} more ${shortfall === 1 ? 'coin' : 'coins'} to go</span>` : button('request','Request reward',item.id));
+        }))}
+        ${requests.length ? `<h4>My requests</h4>${list(requests.map(item => row(escapeText(item.title),status[item.status]))) }` : ''}`;
+    };
+    const activity = () => {
+      const history = state.history[profile.id] || [];
+      return history.length ? list(history.map(item => row(`<strong>${escapeText(item.title)}</strong><p>${time(item.at)}</p>`,status[item.status]))) : '<p>No chores completed yet.</p>';
+    };
+    return `<section class="chore-quest" style="--profile-color:${profile.color}"><header><strong>${avatar(profile)} Chore Quest</strong><span>${money(profile.coins)} available</span></header>
+      <nav class="profile-nav" aria-label="Family Tasks section">${['chores','rewards','activity'].map(key =>
+        `<button type="button" class="action-button" data-action="tab" data-key="${key}" aria-pressed="${tab === key}">${key[0].toUpperCase()+key.slice(1)}</button>`).join('')}</nav>
+      ${({chores,rewards,activity})[tab]()}</section>`;
+  }
+
+  const fields = (operation, value, content, caption = 'Save') =>
+    `<form class="profile-form" data-operation="${operation}" data-key="${escapeText(value || '')}">${content}<button class="action-button">${caption}</button></form>`;
+  const input = (name, title, value = '', type = 'text', extra = '') =>
+    `<label>${title}<input name="${name}" type="${type}" value="${escapeText(value)}" ${extra}></label>`;
+  const select = (name, title, values, value) =>
+    `<label>${title}<select name="${name}">${options(values,value)}</select></label>`;
+  const userOptions = () => [['','None'], ...users.map(user => [user.id,user.name])];
+  const coinsInput = (value = 0) => input('coins','Coins',value,'number','min="0" max="9999" required');
+  const titleInput = value => input('title','Name',value,'text','maxlength="240" required');
+
+  function parentView() {
+    const pendingChores = state.chores.filter(chore => !chore.open && chore.last.status === 'pending');
+    const profileForm = (profile = {}) => fields('save_profile',profile.id,
+      input('name','Name',profile.name,'text','maxlength="240" required') +
+      (profile.id ? `<input type="hidden" name="role" value="${profile.role}">` :
+        select('role','Role',Object.entries(names).slice(0,3),profile.role)) +
+      select('avatar','Avatar',['dad','mom','girl','boy','pet'].map(key => [key,names[key]]),profile.avatar) +
+      input('color','Color',profile.color || '#9acdf5','color') +
+      input('icon','Ribbon icon',profile.icon || '','text','placeholder="mdi:account-circle-outline" pattern="mdi:[a-z0-9-]+"') +
+      select('ha_user_id','Linked Home Assistant account',userOptions(),profile.ha_user_id || '') +
+      select('todo_entity','Parent to-do list',[['','None'], ...Object.keys(host.hass.states).filter(id => id.startsWith('todo.')).map(id =>
+        [id,host.hass.states[id].attributes.friendly_name || id])], profile.todo_entity || '') +
+      `<label><input name="enabled" type="checkbox" ${profile.enabled !== false ? 'checked' : ''}> Show profile</label>`);
+    const choreForm = (chore = {}) => fields('save_chore',chore.id,
+      titleInput(chore.title) + coinsInput(chore.coins) +
+      input('icon','Home Assistant icon',chore.icon || 'mdi:checkbox-marked-outline','text','pattern="mdi:[a-z0-9-]+" required') +
+      `<label>Expectation<textarea name="expectation" maxlength="240">${escapeText(chore.expectation || '')}</textarea></label>`);
+    const rewardForm = (item = {}) => fields('save_reward',item.id,titleInput(item.title) + coinsInput(item.cost_stars));
+    const pendingRewards = state.requests.filter(request => ['pending','approved'].includes(request.status));
+    const profileName = id => escapeText(state.profiles.find(profile => profile.id === id)?.name || id);
+    return `<details open><summary>Approvals</summary>
+      ${pendingChores.length ? fields('approve_chores','',pendingChores.map(chore =>
+        `<label><input type="checkbox" name="occurrences" value="${escapeText(chore.id)}:${chore.occurrence ?? 0}" checked> ${escapeText(chore.last.name)} · ${escapeText(chore.last.title)} · ${money(chore.last.coins)}</label>`).join(''),'Approve selected chores') + list(pendingChores.map(chore =>
+        row(escapeText(chore.last.title),button('return','Return to chores',chore.id)))) : '<p>No chores waiting for approval.</p>'}
+      ${list(pendingRewards.map(item => row(`${profileName(item.user_id)} · ${escapeText(item.title)} · ${money(item.cost_stars)}`,
+        `<span>${item.status === 'pending' ? button('approve','Approve',item.id) + button('decline','Decline',item.id) : button('fulfill','Mark fulfilled',item.id)}</span>`)))}</details>
+      <details><summary>Profiles and kitchen touchscreen</summary>
+        ${fields('set_kiosk','',select('user_id','Non-admin kitchen account',userOptions(),state.kiosk_user || ''))}
+        ${state.profiles.map(profile => `<details><summary>${escapeText(profile.name)}</summary>${profileForm(profile)}
+          ${profile.role === 'child' ? fields('pause_requests',profile.id,
+            input('until','Pause requests until',profile.paused_until ? localDate(profile.paused_until) : '', 'datetime-local'),'Save pause') +
+            button('resume','Resume reward requests',profile.id) +
+            fields('adjust',profile.id,input('delta','Coin adjustment',0,'number','min="-9999" max="9999" required') +
+              input('reason','Reason','','text','maxlength="240" required'),'Adjust coins') : ''}</details>`).join('')}
+        <details><summary>Add profile</summary>${profileForm()}</details></details>
+      <details><summary>Shared chores</summary>${state.chores.map(chore =>
+        `<details><summary>${escapeText(chore.title)}</summary>${choreForm(chore)}${!chore.open && chore.last.status === 'approved' ? button('reopen','Open for next time',chore.id) : ''}</details>`).join('')}
+        <details><summary>Add chore</summary>${choreForm()}</details></details>
+      <details><summary>Reward catalog</summary>${state.catalog.map(item =>
+        `<details><summary>${escapeText(item.title)}${item.paused ? ' · Paused' : ''}</summary>${rewardForm(item)}
+          ${button(item.paused ? 'unpause' : 'pause',item.paused ? 'Resume reward' : 'Pause reward',item.id)}
+          ${button('retire','Retire reward',item.id)}</details>`).join('')}
+        <details><summary>Add reward</summary>${rewardForm()}</details></details>`;
+  }
+
+  function localDate(seconds) {
+    const date = new Date(seconds * 1000);
+    return new Date(+date - date.getTimezoneOffset() * 60000).toISOString().slice(0,16);
+  }
+
+  function draw() {
+    const profile = state?.profiles.find(item => item.id === selected && item.enabled);
+    label.textContent = selected === 'settings' ? 'Parent settings' : profile?.name || 'Family Tasks';
+    if (selected === 'settings') {
+      body.innerHTML = state?.parent ? parentView() : '<p>Parent access required.</p>';
+      return;
+    }
+    const switcher = `<nav class="profile-nav" aria-label="Switch profile">${state.profiles.filter(item => item.enabled).map(item =>
+      button('profile',`${profileIcon(item)}${escapeText(item.name)}`,item.id)).join('')}</nav>`;
+    const taskView = profile?.role === 'child' ? childView(profile) : profile?.role === 'parent' ?
+      `<h4>To-do</h4>${profile.todo_entity ? fields('add_todo','',input('summary','New item','','text','maxlength="240" required'),'Add item') + list(todos.map(item => row(
+        `<label><input type="checkbox" data-todo="${escapeText(item.uid)}" ${item.status === 'completed' ? 'checked' : ''}> ${escapeText(item.summary)}</label>`))) : '<p>No Home Assistant to-do list is linked.</p>'}` : '';
+    body.innerHTML = switcher + taskView;
+  }
+
+  async function loadTodos(profile) {
+    todos = [];
+    if (!profile?.todo_entity) return;
+    const result = await send({type:'call_service',domain:'todo',service:'get_items',
+      target:{entity_id:profile.todo_entity},service_data:{status:['needs_action','completed']},return_response:true});
+    todos = result?.response?.[profile.todo_entity]?.items || [];
+  }
+
+  async function run(task) {
+    if (busy) return;
+    busy = true;
+    notice.textContent = '';
+    dialog.setAttribute('aria-busy','true');
+    try { await task(); }
+    catch (error) { notice.textContent = error.message || 'The change could not be saved.'; }
+    finally { busy = false; dialog.removeAttribute('aria-busy'); }
+  }
+
+  async function act(op, data) {
+    const expanded = [...body.querySelectorAll('details')].filter(item => item.open).map(item => item.firstElementChild.textContent);
+    await pending;
+    const userId = identity;
+    const next = await send({type:'family_hub/dashboard_tasks/act',op,data});
+    if (stopped || userId !== identity) return;
+    state = next;
+    drawRibbon();
+    draw();
+    for (const item of body.querySelectorAll('details')) if (expanded.includes(item.firstElementChild.textContent)) item.open = true;
+    notice.textContent = 'Saved.';
+  }
+
+  async function useButton(target) {
+    const {action,key} = target.dataset;
+    if (action === 'profile' || action === 'settings') {
+      selected = action === 'settings' ? 'settings' : key;
+      tab = 'chores';
+      todos = [];
+      if (!dialog.open) dialog.showModal();
+      await refresh(true);
+      if (!state) throw new Error('Could not load Family Tasks.');
+      if (selected === 'settings' && state.parent) {
+        users = (await send({type:'family_hub/list_users'})).users;
+      } else {
+        draw();
+        await loadTodos(state.profiles.find(item => item.id === selected));
+      }
+      draw();
+    } else if (action === 'tab') {
+      tab = key;
+      draw();
+      body.querySelector('[data-action="tab"][aria-pressed="true"]')?.focus();
+    } else if (action === 'retire') {
+      if (window.confirm('Remove this reward from the catalog? Existing requests will stay in history.')) {
+        await act('retire_reward',{item_id:key});
+      }
+    } else {
+      const ops = {
+        submit:['submit',{profile_id:selected,item_id:key,occurrence:state.chores.find(item => item.id === key)?.occurrence ?? 0}],
+        request:['request',{profile_id:selected,item_id:key}],
+        reopen:['reopen',{item_id:key,occurrence:state.chores.find(item => item.id === key)?.occurrence ?? 0}],
+        return:['return_chore',{item_id:key,occurrence:state.chores.find(item => item.id === key)?.occurrence ?? 0}],
+        approve:['review_reward',{item_id:key,decision:'approve'}],
+        decline:['review_reward',{item_id:key,decision:'decline'}],
+        fulfill:['review_reward',{item_id:key,decision:'fulfill'}],
+        pause:['pause_reward',{item_id:key,paused:true}],
+        unpause:['pause_reward',{item_id:key,paused:false}],
+        resume:['pause_requests',{profile_id:key,until:null}]
+      };
+      if (ops[action]) await act(...ops[action]);
+    }
+  }
+
+  const onClick = event => {
+    const target = event.target.closest('[data-action]');
+    if (target) run(() => useButton(target));
+  };
+  buttons.onclick = previews.onclick = body.onclick = onClick;
+  body.onchange = event => {
+    const box = event.target;
+    if (!box.dataset.todo) return;
+    if (busy) { box.checked = !box.checked; return; }
+    const profile = state.profiles.find(item => item.id === selected);
+    const checked = box.checked;
+    run(async () => {
+      try {
+        await send({type:'call_service',domain:'todo',service:'update_item',target:{entity_id:profile.todo_entity},
+          service_data:{item:box.dataset.todo,status:checked ? 'completed' : 'needs_action'}});
+        await loadTodos(profile);
+        draw();
+      } catch (error) {
+        box.checked = !checked;
+        throw error;
+      }
+    });
+  };
+  body.onsubmit = event => {
+    event.preventDefault();
+    const form = event.target;
+    const op = form.dataset.operation;
+    if (!op) return;
+    const data = Object.fromEntries(new FormData(form));
+    if (op === 'add_todo') {
+      const profile = state.profiles.find(item => item.id === selected);
+      const summary = data.summary.trim();
+      if (!summary) return;
+      run(async () => {
+        await send({type:'call_service',domain:'todo',service:'add_item',target:{entity_id:profile.todo_entity},
+          service_data:{item:summary}});
+        await loadTodos(profile);
+        draw();
+      });
+      return;
+    }
+    if (form.dataset.key) data[['save_profile','pause_requests','adjust'].includes(op) ? 'profile_id' : 'item_id'] = form.dataset.key;
+    for (const field of ['coins','delta']) if (field in data) data[field] = Number(data[field]);
+    if (op === 'save_profile') {
+      data.enabled = form.elements.enabled.checked;
+      for (const key of ['ha_user_id','todo_entity','icon']) if (!data[key]) delete data[key];
+    }
+    if (op === 'pause_requests') data.until = data.until ? Math.floor(new Date(data.until).getTime()/1000) : null;
+    if (op === 'set_kiosk') data.user_id ||= null;
+    if (op === 'approve_chores') data.occurrences = new FormData(form).getAll('occurrences').map(value => {
+      const [item_id, occurrence] = value.split(':');
+      return {item_id,occurrence:Number(occurrence)};
+    });
+    run(() => act(op,data));
+  };
+  const timer = window.setInterval(() => { if (!busy) refresh(true); }, 20000);
+  return {refresh, stop() { stopped = true; window.clearInterval(timer); }};
 }
 
 function mount(root, host) {
@@ -2744,6 +3141,13 @@ class FamilyHubLiveEditor extends HTMLElement {
       row.append(label);
       defaults.append(row);
     }
+    const profilesLabel = document.createElement('label');
+    const profilesToggle = document.createElement('input');
+    profilesToggle.type = 'checkbox';
+    profilesToggle.checked = normalized.profiles;
+    profilesToggle.onchange = () => save('profiles',profilesToggle.checked);
+    profilesLabel.append(profilesToggle,' Show Profiles ribbon');
+    defaults.append(profilesLabel);
     this.append(defaults);
 
     const comfort = document.createElement('fieldset');
@@ -2844,6 +3248,7 @@ class FamilyHubLive extends HTMLElement {
 
   setConfig(config) {
     this.view?.stop();
+    this.profilesView?.stop();
     this.configWarnings = [];
     this.config = normalizeConfig(config, this.configWarnings);
     const calendars = new Set(this.config.calendars);
@@ -2858,6 +3263,8 @@ class FamilyHubLive extends HTMLElement {
     const root = this.shadowRoot ?? this.attachShadow({mode:'open'});
     root.innerHTML = markup(this.config.appearance);
     this.view = mount(root,this);
+    this.profilesView = mountProfiles(root,this);
+    this.profilesView.refresh();
     this.view.updateEntities();
     this.view.loadCalendar();
   }
@@ -2867,6 +3274,7 @@ class FamilyHubLive extends HTMLElement {
     const first = !this._hass;
     const zoneChanged = this._hass?.config?.time_zone !== hass?.config?.time_zone;
     this._hass = hass;
+    this.profilesView?.refresh();
     this.view?.updateEntities();
     if (first || zoneChanged) this.view?.loadCalendar();
     else this.view?.startWeather();
@@ -2875,10 +3283,16 @@ class FamilyHubLive extends HTMLElement {
   connectedCallback() {
     this.view?.updateEntities();
     this.view?.loadCalendar();
+    if (this.config && !this.profilesView) {
+      this.profilesView = mountProfiles(this.shadowRoot,this);
+      this.profilesView.refresh();
+    }
     this.refreshTimer = setInterval(() => this.view?.loadCalendar(), 5 * 60 * 1000);
   }
   disconnectedCallback() {
     clearInterval(this.refreshTimer);
+    this.profilesView?.stop();
+    this.profilesView = undefined;
     this.view?.stop();
   }
   getCardSize() { return 8; }

@@ -907,3 +907,39 @@ test('pins, visibility and briefing scope remain independent as calendars are ed
   assert.match(find('#week-days').textContent, /Evening walk/);
   assert.match(find('#week-days').textContent, /Library day/);
 });
+
+test('Profiles ribbon uses server state and submits a shared chore occurrence in one tap', async t => {
+  const requests = [];
+  const child = {id:'profile-k',name:'Alex',role:'child',avatar:'girl',color:'#9acdf5',enabled:true,coins:40};
+  const chore = {id:'dishes',title:'Unload dishwasher',coins:15,icon:'mdi:dishwasher',expectation:'Empty the rack',open:true,occurrence:2};
+  const state = {profiles:[child],chores:[chore],history:{},catalog:[{id:'game',title:'Game time',cost_stars:60}],requests:[],parent:false};
+  const {window, find} = setup(t, {profiles:true, calendars:['calendar.family']}, {
+    user:{id:'kiosk'},
+    async callWS(message) {
+      requests.push(JSON.parse(JSON.stringify(message)));
+      if (message.op === 'submit') {
+        chore.open = false;
+        chore.last = {at:'2026-11-21T02:00:00Z',status:'pending',name:'Alex',profile_id:child.id,coins:15};
+      }
+      return structuredClone(state);
+    }
+  });
+  window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  await tick();
+  assert.equal(find('#profiles').nextElementSibling.id, 'quick-actions');
+  find('#profiles-toggle').click();
+  assert.equal(find('#profile-buttons').hidden, true);
+  assert.equal(find('#quick-toggle').getAttribute('aria-expanded'), 'true');
+  find('#profiles-toggle').click();
+  assert.equal(find('[data-action=settings]'), null);
+  find('[data-action=profile]').click();
+  await tick();
+  find('[data-action=submit]').click();
+  await tick();
+  assert.deepEqual(requests.at(-1).data, {profile_id:'profile-k',item_id:'dishes',occurrence:2});
+  assert.match(find('#profile-body').textContent, /Last done by Alex/);
+  assert.match(find('#profile-body').textContent, /Waiting for approval/);
+  find('[data-key=rewards]').click();
+  await tick();
+  assert.match(find('#profile-body').textContent, /20 more coins to go/);
+});
