@@ -19,6 +19,10 @@ in [CHANGELOG_ARCHIVE.md](CHANGELOG_ARCHIVE.md).
 
 ## Changelog
 
+### 2026.11.4.3 (unreleased)
+
+- Family Hub Live can show school lunch from existing Home Assistant sensors in a Quick Widget, a weekly menu, and optional day details. Managed AI Briefing can include a separately enabled, date-filtered menu summary.
+
 ### 2026.11.4.2 (unreleased)
 
 - Family Hub Live can pin individual calendars to its one-row legend. Other Calendars shows a visible count and offers individual filters and bulk controls. Pins are saved per card and apply independently of event visibility and AI Briefing.

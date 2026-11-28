@@ -38,6 +38,7 @@
   <span>Fictional calendar, weather, and Mealie recipe data</span>
   <button type="button" id="theme" aria-pressed="false">Dark theme</button>
   <a href="?legend" id="legend-demo">Calendar legend demo</a>
+  <a href="?lunch">School lunch demo</a>
   <button type="button" id="startup" aria-pressed="false">Start collapsed</button>
 </header>
 <details id="calendar-settings" hidden>
@@ -99,6 +100,7 @@
   const params = new URLSearchParams(location.search);
   const capture = params.has('capture');
   const legendPreview = params.has('legend');
+  const lunchPreview = params.has('lunch');
   if (capture) {
     document.querySelector('header h1').textContent = 'Family Calendar';
     document.querySelectorAll('body > header button, body > header span, body > header a').forEach(element => element.hidden = true);
@@ -196,8 +198,10 @@
     type:'custom:family-hub-live',ribbon_default:capture ? 'collapsed' : 'expanded',default_view:capture ? 'month' : 'month_details',week_start:'sunday',weather_entity:'weather.home',
     mealie:mealiePreview ? undefined : {calendar:'calendar.mealie_dinner',config_entry_id:'demo-entry',url:'https://mealie.example.test',group:'family'},
     recipe_browser:mealiePreview,
+    school_lunch_day_panel:lunchPreview,
     calendars:Object.keys(calendars),actions:['light.living_room','cover.garage','switch.porch','script.movie_time'],
-    widgets:['sensor.outdoor_temperature','sensor.humidity', ...(mealiePreview ? [{type:'tonights-dinner'}] : [])],action_appearance:{'light.living_room':{icon:'mdi:lamps',on_color:'#d48b22',off_color:'#738da8'}}
+    widgets:['sensor.outdoor_temperature','sensor.humidity', ...(mealiePreview ? [{type:'tonights-dinner'}] : []),
+      ...(lunchPreview ? [{type:'school-lunch'}] : [])],action_appearance:{'light.living_room':{icon:'mdi:lamps',on_color:'#d48b22',off_color:'#738da8'}}
   };
   const hass = {
     config:{time_zone:'America/Chicago',unit_system:{temperature:'°F'}},
@@ -222,7 +226,17 @@
       'sensor.outdoor_temperature':state('Outdoor temperature','68',{unit_of_measurement:'°F'}),
       'sensor.humidity':state('Living room humidity','48',{unit_of_measurement:'%'})
     },
-    connection:{async subscribeMessage(callback) { callback({forecast}); return () => {}; }},
+    connection:{async subscribeMessage(callback, {type}) {
+      if (type === 'family_hub/school_lunch/subscribe') {
+        callback({mode:'ready',menus:[
+          {date:'2026-06-08',items:['Veggie wraps','Chicken sandwiches']},
+          {date:'2026-06-10',items:['Baked pasta','Chicken wraps','Chickpea salad']},
+          {date:'2026-06-11',items:['Tacos','Rice bowls','Fruit cups']},
+          {date:'2026-06-12',items:['Pizza','Garden salad']}
+        ]});
+      } else callback({forecast});
+      return () => {};
+    }},
     async callWS(message) {
       const day = today.toISOString().slice(0,10);
       if (!capture) {

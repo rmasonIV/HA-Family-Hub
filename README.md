@@ -25,6 +25,8 @@ Add **Family Hub Live** to a Home Assistant dashboard for Week and Month views, 
 
 The calendar legend uses rounded filled color labels and supports filtering; past events are dimmed. Optional What's next, Countdown, and Tonight's dinner widgets use existing calendar and Mealie data. Configure calendar and action entities in the visual editor. Use the code editor for full native card settings. Existing widget entity IDs still work, and `widget_layout: wide` keeps the full-width stack. See [Family Hub Live setup, settings, YAML examples, and troubleshooting](live/README.md).
 
+An optional [School Lunch integration](live/README.md#school-lunch) displays menus from Home Assistant sensors in Quick Widgets and day details. It can include the next dated menu in managed AI Briefing.
+
 Connect Mealie under **Family Hub Light → Configure → Mealie** using Home Assistant’s existing Mealie integration. The same read-only recipe dialog opens from Tonight’s Dinner and from Month and Week day details. Recipe search and native favorites are optional. See [Mealie setup and legacy YAML migration](live/README.md#mealie-recipe-details).
 
 Pin your most-used calendars in the visual editor. The legend stays on one row, and **Other Calendars** shows how many additional calendars are visible and lets you filter them. Try it with 15 fictional calendars in the PR preview using **Calendar legend demo**. [Calendar legend settings](live/README.md#settings).
