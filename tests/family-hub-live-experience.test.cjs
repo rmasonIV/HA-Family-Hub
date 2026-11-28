@@ -7,10 +7,13 @@ const {JSDOM} = require(process.env.JSDOM_PATH || 'jsdom');
 const source = readFileSync(join(__dirname,'../custom_components/family_hub/card/family-hub-live.js'),'utf8');
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-function mount(t, overrides = {}, {browser = false} = {}) {
+function mount(t, overrides = {}, {browser = false, lunch = false, zone = "America/Chicago"} = {}) {
   const dom = new JSDOM('', {runScripts:'outside-only',url:'http://localhost/'});
   t.after(() => dom.window.close());
-  dom.window.Date.now = () => Date.parse('2026-11-21T02:00:00Z');
+  let now = Date.parse('2026-11-21T02:00:00Z');
+  dom.window.Date.now = () => now;
+  let lunchListener;
+  let lunchUnsubscribes = 0;
   dom.window.HTMLDialogElement.prototype.showModal = function () {this.open = true;};
   dom.window.HTMLDialogElement.prototype.close = function () {
     this.open = false;
@@ -34,7 +37,11 @@ function mount(t, overrides = {}, {browser = false} = {}) {
     mealie:{calendar:'calendar.mealie_dinner',config_entry_id:'entry-test',url:'https://meals.example.test',group:'family'},
     widgets:[{type:'upcoming-event'},{type:'countdown'},{type:'tonights-dinner'}],...overrides});
   card.hass = {
-    config:{time_zone:'America/Chicago'},
+    config:{time_zone:zone},
+    ...(lunch ? {connection:{async subscribeMessage(callback, message) {
+      if (message.type === 'family_hub/school_lunch/subscribe') lunchListener = callback;
+      return () => {if (message.type === 'family_hub/school_lunch/subscribe') lunchUnsubscribes++;};
+    }}} : {}),
     states:{
       'calendar.family':{attributes:{friendly_name:'Family'}},
       'calendar.mealie_dinner':{attributes:{friendly_name:'Dinner'}}
@@ -64,7 +71,10 @@ function mount(t, overrides = {}, {browser = false} = {}) {
     }
   };
   dom.window.document.body.append(card);
-  return {card,root:card.shadowRoot,browseCalls,get mealCalls(){return mealCalls;},get detailsCalls(){return detailsCalls;}};
+  return {card,root:card.shadowRoot,browseCalls,
+    setTime(value) {now = Date.parse(value); card.hass = {...card.hass};},
+    setLunch(menus, mode = 'ready') {lunchListener({mode, menus});},
+    get lunchUnsubscribes(){return lunchUnsubscribes;},get mealCalls(){return mealCalls;},get detailsCalls(){return detailsCalls;}};
 }
 
 test('filled accessible calendar legend retains existing isolation and contrast',async t=>{
@@ -153,4 +163,60 @@ test('recipe browser pages cached searches, reads favorites, and reuses recipe d
   browser.querySelector('li button').click();
   await flush();
   assert.equal(fixture.detailsCalls,1);
+});
+
+test('school lunch reacts to rollover, uses the HA clock and renders text safely', async t => {
+  const view = mount(t, {widgets:[{type:'school-lunch'}],school_lunch_day_panel:true}, {lunch:true});
+  const {card,root} = view;
+  const beforeCutoff = '2026-11-27T20:59:00Z';
+  view.setTime(beforeCutoff);
+  await flush();
+  const friday = {date:'2026-11-27',items:['Friday pizza']};
+  const monday = {date:'2026-11-30',items:['<img src=x onerror=alert(1)>','Soup','Grilled cheese']};
+  view.setLunch([friday,monday]);
+  const widget = root.querySelector('.lunch-widget');
+  const open = widget.querySelector('button');
+  assert.match(widget.textContent, /Today.*Friday pizza/);
+  view.setTime('2026-11-27T21:00:00Z');
+  assert.match(widget.textContent, /Next available.*Nov 30.*Soup/);
+  assert.doesNotMatch(widget.textContent, /Friday pizza/);
+  assert.equal(widget.querySelector('img'), null);
+  open.click();
+  const dialog = root.querySelector('#school-lunch-menu');
+  assert.ok(dialog.open);
+  assert.equal(dialog.querySelector('[aria-pressed=true]').dataset.lunchDate, monday.date);
+  assert.equal(dialog.querySelector('.lunch-items li').textContent, monday.items[0]);
+  assert.equal(dialog.querySelector('img'), null);
+  dialog.querySelector('[data-lunch-date="2026-12-01"]').click();
+  assert.equal(dialog.querySelector('.lunch-empty').hidden, false);
+  view.setLunch([monday,{date:'2026-12-01',items:['Rice bowls']}]);
+  assert.equal(dialog.querySelector('.lunch-items').textContent, 'Rice bowls');
+
+  // Friday is still the local calendar date. Monday's menu does not fill the Friday panel.
+  root.querySelector('[data-day="27"]').click();
+  const panel = root.querySelector('#day-details .lunch-day');
+  assert.ok(!panel.hidden);
+  assert.ok(!panel.querySelector('.lunch-empty').hidden);
+  view.setLunch([], 'unavailable');
+  assert.ok(!dialog.open);
+  assert.equal(panel.hidden, true);
+  assert.match(widget.textContent, /Menu unavailable/);
+  card.remove();
+  assert.equal(view.lunchUnsubscribes, 1);
+});
+
+test('today mode preserves a civil date across browser and HA time zones', async t => {
+  const view = mount(t, {widgets:[{type:'school-lunch'}],school_lunch_mode:'today'}, {
+    lunch:true, zone:'Pacific/Kiritimati',
+  });
+  view.setTime('2026-12-01T10:05:00Z');
+  await flush();
+  view.setLunch([
+    {date:'2026-12-01',items:['Prior date']},
+    {date:'2026-12-02',items:['Wednesday salad']},
+  ]);
+  const widget = view.root.querySelector('.lunch-widget');
+  assert.match(widget.textContent, /Today.*Dec 2.*Wednesday salad/);
+  assert.doesNotMatch(widget.textContent, /Prior date/);
+  assert.equal(view.root.querySelector('#day-details .lunch-day').hidden, true);
 });

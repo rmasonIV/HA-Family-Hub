@@ -85,7 +85,7 @@ const ACTIONS = {
 const domainOf = id => typeof id === 'string' ? id.split('.')[0] : '';
 const isEntityId = id => typeof id === 'string' && /^[a-z0-9_]+\.[a-z0-9_]+$/.test(id);
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-const HOUSEHOLD_WIDGETS = new Set(['upcoming-event','countdown','tonights-dinner']);
+const HOUSEHOLD_WIDGETS = new Set(['upcoming-event','countdown','tonights-dinner','school-lunch']);
 const WIDGET_TYPES = new Set(['weather-forecast', 'thermostat', 'gauge', 'tile', 'sensor', 'entities']);
 
 function widgetConfig(entry) {
@@ -188,6 +188,9 @@ function normalizeConfig(input, warnings = []) {
   const weather = config.weather_entity;
   const weatherEntity = isEntityId(weather) && domainOf(weather) === 'weather' ? weather : '';
   if (weather != null && weather !== '' && !weatherEntity) warnings.push('weather_entity must be a weather entity.');
+  const transition = config.school_lunch_transition;
+  const validTransition = typeof transition === 'string' && /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(transition);
+  if (transition != null && !validTransition) warnings.push('school_lunch_transition must be a time in HH:MM format.');
   const calendars = list('calendars', id => isEntityId(id) && domainOf(id) === 'calendar' && id);
   const pins = Array.isArray(config.pinned_calendars) ? new Set(config.pinned_calendars) : null;
   return {
@@ -200,6 +203,9 @@ function normalizeConfig(input, warnings = []) {
     temperature_comfort:normalizeComfort(config.temperature_comfort, warnings),
     mealie:normalizeMealie(config.mealie, calendars, warnings),
     recipe_browser:config.recipe_browser === true,
+    school_lunch_mode:option('school_lunch_mode', ['automatic','today','next']),
+    school_lunch_transition:validTransition ? transition : '15:00',
+    school_lunch_day_panel:config.school_lunch_day_panel === true,
     actions:list('actions', id => isEntityId(id) && Object.hasOwn(ACTIONS,domainOf(id)) && id, MAX_ITEMS),
     widgets:list('widgets', widgetKey, MAX_ITEMS),
     weather_entity:weatherEntity,
@@ -289,7 +295,7 @@ function calendarTime(zone) {
   };
   const time = new Intl.DateTimeFormat(undefined, {timeZone,hour:'numeric',minute:'2-digit'});
   const datetime = new Intl.DateTimeFormat(undefined, {timeZone,month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
-  return {timeZone,dayAt,midnight,when(start,end,date,allDay) {
+  return {timeZone,dayAt,midnight,wallTime,when(start,end,date,allDay) {
     if (allDay) return 'All day';
     const format = +dayAt(start) === +date && +dayAt(end) === +date ? time : datetime;
     return format.format(start)+' – '+format.format(end);
@@ -309,6 +315,12 @@ const daySummaryMarkup = `
   <section class="overlaps" aria-label="Potential overlaps" hidden>
     <strong>Potential overlaps</strong>
     <ul></ul>
+  </section>`;
+
+const lunchDayMarkup = `
+  <section class="lunch-day" aria-label="School lunch" hidden>
+    <strong>School lunch</strong><p class="lunch-empty">Menu unavailable for this date.</p>
+    <ul class="lunch-items"></ul>
   </section>`;
 
 const tvAntenna = `<svg class="tv-antenna" viewBox="0 0 100 36" aria-hidden="true" focusable="false">
@@ -355,6 +367,13 @@ small,.muted{color:#627083}.notice{padding:10px 14px;background:#e6f3ff;border-r
 .household-widget h4{margin:0 0 8px;font-size:.95rem}.household-widget strong{display:block;margin:4px 0;font-size:1.12rem}
 .household-widget p{margin:5px 0}.household-widget small{color:var(--secondary-text-color,#627083)}
 .household-widget .meal-recipe{margin-top:8px}
+.lunch-day{margin-block-start:12px;padding:8px;border:1px solid var(--fh-border);border-radius:8px}
+.lunch-day p,.lunch-items{margin-block:4px 0;overflow-wrap:anywhere}
+#school-lunch-menu{box-sizing:border-box;width:min(36rem,calc(100% - 28px));max-height:85dvh}
+#school-lunch-menu h3{margin-block:12px 4px}
+.lunch-dates{display:flex;flex-wrap:wrap;gap:6px}
+.lunch-dates button,.lunch-widget button,#school-lunch-menu button{min-height:44px;min-width:44px}
+.lunch-dates [aria-pressed="true"]{box-shadow:inset 0 0 0 2px var(--primary-color,#3675ad)}
 .action-grid{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;padding:8px;border-top:1px solid #dce2e9}
 .quick-control{display:flex;align-items:center;gap:8px;min-width:0;max-width:min(100%,24rem);min-height:62px;padding:8px;border:1px solid #cbd5e1;border-radius:9px;background:#f4f7fb;text-align:left;color:inherit}
 .quick-control[aria-pressed="true"]{background:#fff1bf}
@@ -661,7 +680,7 @@ ${decorated ? `<div class="calendar-surround" data-frame="${frame}" data-seasona
       </div>
       <div id="day-weather"></div>
       <div id="day-scroll" tabindex="0" role="region" aria-label="Schedule for selected day">
-        ${daySummaryMarkup}<div id="day-events"></div>
+        ${daySummaryMarkup}<div id="day-events"></div>${lunchDayMarkup}
       </div>
     </aside>
   </div>
@@ -688,7 +707,19 @@ ${decorated ? '</div>' : ''}
     <form method="dialog"><button class="action-button" aria-label="Close day details">×</button></form>
   </div>
   <div id="week-day-weather"></div>
-  ${daySummaryMarkup}<div id="week-day-events"></div>
+  ${daySummaryMarkup}<div id="week-day-events"></div>${lunchDayMarkup}
+</dialog>
+<dialog id="school-lunch-menu" aria-labelledby="school-lunch-title">
+  <div class="detail-header">
+    <h2 id="school-lunch-title">Weekly school lunch</h2>
+    <form method="dialog"><button class="action-button" aria-label="Close weekly menu">×</button></form>
+  </div>
+  <div class="lunch-dates" role="group" aria-label="Menu dates"></div>
+  <div aria-live="polite">
+    <h3 class="lunch-date-title"></h3>
+    <p class="lunch-empty">Menu unavailable for this date.</p>
+    <ul class="lunch-items"></ul>
+  </div>
 </dialog>
 <dialog id="recipe-browser" aria-labelledby="recipe-browser-title">
   <div class="detail-header">
@@ -1474,6 +1505,7 @@ function mount(root, host) {
       weekDates = weekdays.map((_, index) => addDays(weekStart, index));
     }
     redrawCalendar();
+    updateLunchClock();
     startWeather();
     if (!hass) return;
     assistant.refresh();
@@ -1568,6 +1600,172 @@ function mount(root, host) {
     return {key, entry, slot, status};
   });
   widgetGrid.dataset.count = String(widgets.length);
+  const lunchWidget = widgets.find(({entry}) => entry.config.type === 'school-lunch')?.slot;
+  const lunchDialog = document.getElementById('school-lunch-menu');
+  const lunchDates = lunchDialog.querySelector('.lunch-dates');
+  let lunchMenus = new Map();
+  let lunchMode = 'loading';
+  let lunchSubscription;
+  let lunchTimer;
+  let lunchToday;
+  let lunchWeek;
+  let lunchSelection;
+  let lunchWidgetDate;
+  let lunchWeekDate;
+  let lunchButton;
+  let lunchCaption;
+  let lunchPreview;
+  let lunchCount;
+
+  if (lunchWidget) {
+    const article = window.document.createElement('article');
+    article.className = 'household-widget lunch-widget';
+    lunchWidget.replaceChildren(article);
+    const heading = window.document.createElement('h4');
+    heading.textContent = 'School lunch';
+    lunchCaption = window.document.createElement('small');
+    lunchPreview = window.document.createElement('strong');
+    lunchCount = window.document.createElement('p');
+    lunchButton = window.document.createElement('button');
+    lunchButton.type = 'button';
+    lunchButton.className = 'action-button';
+    lunchButton.setAttribute('aria-haspopup', 'dialog');
+    lunchButton.textContent = 'View weekly menu';
+    lunchButton.onclick = () => {
+      lunchWeek = undefined;
+      lunchSelection = undefined;
+      updateLunchDialog();
+      lunchDialog.showModal();
+    };
+    article.append(heading, lunchCaption, lunchPreview, lunchCount, lunchButton);
+  }
+
+  function renderLunchItems(panel, items = []) {
+    const list = panel.querySelector('.lunch-items');
+    const previous = [...list.children].map(item => item.textContent);
+    if (items.length !== previous.length || items.some((item, index) => item !== previous[index])) {
+      list.replaceChildren(...items.map(text => {
+        const item = window.document.createElement('li');
+        item.textContent = text;
+        return item;
+      }));
+    }
+    panel.querySelector('.lunch-empty').hidden = items.length > 0;
+    list.hidden = items.length === 0;
+  }
+
+  function updateLunchDay(panel, date) {
+    const section = panel.querySelector('.lunch-day');
+    section.hidden = !(date && lunchMode === 'ready' && host.config.school_lunch_day_panel);
+    renderLunchItems(section, section.hidden ? [] : lunchMenus.get(dateKey(date)));
+  }
+
+  const lunchDateLabel = key => dateLabel(new Date(key+'T00:00:00Z'), {
+    weekday:'short',month:'short',day:'numeric'
+  });
+
+  function updateLunchDialog() {
+    const anchor = new Date(lunchWeekDate+'T00:00:00Z');
+    const monday = addDays(anchor, -weekOffset(anchor, 1));
+    const week = dateKey(monday);
+    if (lunchWeek !== week) {
+      lunchWeek = week;
+      lunchSelection = lunchWeekDate;
+      const buttons = Array.from({length:7}, (_, index) => {
+        const key = dateKey(addDays(monday,index));
+        const button = window.document.createElement('button');
+        button.type = 'button';
+        button.className = 'action-button';
+        button.textContent = lunchDateLabel(key);
+        button.dataset.lunchDate = key;
+        button.onclick = () => {
+          lunchSelection = key;
+          updateLunchDialog();
+        };
+        return button;
+      });
+      lunchDates.replaceChildren(...buttons);
+    }
+    for (const button of lunchDates.children) {
+      button.setAttribute('aria-pressed', String(button.dataset.lunchDate === lunchSelection));
+    }
+    lunchDialog.querySelector('.lunch-date-title').textContent = lunchDateLabel(lunchSelection);
+    renderLunchItems(lunchDialog, lunchMenus.get(lunchSelection));
+  }
+
+  function updateLunchClock() {
+    if (!lunchWidget) return;
+    const now = Date.now();
+    const day = time.dayAt(now);
+    lunchToday = dateKey(day);
+    const wall = new Date(time.wallTime(now));
+    const currentTime = wall.toISOString().slice(11,16);
+    const {school_lunch_mode:mode, school_lunch_transition:transition} = host.config;
+    const next = [...lunchMenus.keys()].find(key => key > lunchToday && key <= dateKey(addDays(day,7)));
+    lunchWidgetDate = mode === 'today' || (mode === 'automatic' && currentTime < transition &&
+      lunchMenus.has(lunchToday)) ? lunchToday : next;
+    lunchWeekDate = lunchMenus.has(lunchWidgetDate) ? lunchWidgetDate : next ?? lunchToday;
+    const items = lunchMenus.get(lunchWidgetDate) ?? [];
+    lunchCaption.textContent = lunchMode === 'ready' && lunchWidgetDate
+      ? (lunchWidgetDate === lunchToday ? 'Today · ' : 'Next available · ') + lunchDateLabel(lunchWidgetDate)
+      : '';
+    lunchPreview.textContent = items.length ? items.slice(0,2).join(' · ') : {
+      ready:'Menu unavailable', loading:'Loading menu…', disabled:'School lunch is off', unavailable:'Menu unavailable'
+    }[lunchMode];
+    lunchCount.textContent = items.length ? `${items.length} ${items.length === 1 ? 'option' : 'options'}`
+      : lunchMode === 'disabled' ? 'Enable School Lunch in Family Hub Light settings.' : '';
+    lunchButton.hidden = lunchMode !== 'ready';
+    if (lunchDialog.open) {
+      if (lunchMode === 'ready') updateLunchDialog();
+      else lunchDialog.close();
+    }
+  }
+
+  function updateLunch() {
+    updateLunchClock();
+    updateLunchDay(dayDetails, monthView && selectedDay !== null ? monthDate(month,0,selectedDay) : null);
+    updateLunchDay(weekDetails, weekDetails.open ? weekDetailDate : null);
+  }
+
+  function stopLunchSubscription() {
+    const previous = lunchSubscription;
+    lunchSubscription = undefined;
+    previous?.unsubscribe?.();
+    window.clearTimeout(lunchTimer);
+    lunchMode = 'loading';
+    lunchMenus = new Map();
+    if (lunchDialog.open) lunchDialog.close();
+  }
+
+  function startLunchSubscription() {
+    if (!host.isConnected || !(lunchWidget || host.config.school_lunch_day_panel)) return;
+    const connection = host.hass?.connection;
+    if (!connection?.subscribeMessage || lunchSubscription?.connection === connection) return;
+    stopLunchSubscription();
+    const current = {connection};
+    lunchSubscription = current;
+    updateLunch();
+    Promise.resolve().then(() => connection.subscribeMessage(data => {
+      if (lunchSubscription !== current) return;
+      lunchMode = ['ready','disabled'].includes(data?.mode) ? data.mode : 'unavailable';
+      lunchMenus = new Map(lunchMode === 'ready' ? data.menus.map(({date,items}) => [date,items]) : []);
+      updateLunch();
+    }, {type:'family_hub/school_lunch/subscribe'})).then(unsubscribe => {
+      if (lunchSubscription === current) current.unsubscribe = unsubscribe;
+      else unsubscribe();
+    }).catch(() => {
+      if (lunchSubscription !== current) return;
+      lunchMode = 'unavailable';
+      updateLunch();
+    });
+    if (lunchWidget) {
+      const refresh = () => {
+        updateLunchClock();
+        lunchTimer = window.setTimeout(refresh, 60000 - (Date.now() % 60000));
+      };
+      refresh();
+    }
+  }
   const browseButton = document.getElementById('open-recipe-browser');
   const browserDialog = document.getElementById('recipe-browser');
   const searchForm = browserDialog.querySelector('form');
@@ -1728,7 +1926,7 @@ function mount(root, host) {
     updateRecipeBrowser();
     if (!host.isConnected) return;
     for (const {entry,slot} of widgets) {
-      if (HOUSEHOLD_WIDGETS.has(entry.config.type)) renderHouseholdWidget(entry,slot);
+      if (entry.config.type !== 'school-lunch' && HOUSEHOLD_WIDGETS.has(entry.config.type)) renderHouseholdWidget(entry,slot);
     }
   }
 
@@ -1776,6 +1974,8 @@ function mount(root, host) {
   function updateEntities() {
     const hass = host.hass;
     if (!hass) return;
+    startLunchSubscription();
+    updateLunchClock();
     startBriefingSubscription();
     updateBriefings();
     if (!legend.hidden && host.isConnected) legendObserver?.observe(legend);
@@ -2032,6 +2232,7 @@ function mount(root, host) {
     }
     overlaps.hidden = !list.children.length;
     renderBriefing(panel, date);
+    updateLunchDay(panel, date);
   }
 
   function stopBriefingSubscription() {
@@ -2052,7 +2253,8 @@ function mount(root, host) {
     briefingError = undefined;
     Promise.resolve().then(() => connection.subscribeMessage(state => {
       if (briefingSubscription !== current) return;
-      if (state.mode !== briefingState?.mode || state.revision !== briefingState?.revision) {
+      if (state.mode !== briefingState?.mode || state.revision !== briefingState?.revision ||
+          state.lunch_revision !== briefingState?.lunch_revision) {
         briefingResponse = undefined;
         briefingError = undefined;
       }
@@ -2169,6 +2371,7 @@ function mount(root, host) {
     updateBriefings();
     const managed = briefingState?.mode === 'ready';
     const revision = briefingState?.revision;
+    const lunchRevision = briefingState?.lunch_revision;
     try {
       const response = managed
         ? await host.hass.callWS({type:'family_hub/briefing/generate', day})
@@ -2176,7 +2379,8 @@ function mount(root, host) {
           type:'call_service', domain:'script', service:BRIEFING_SCRIPT, return_response:true,
           service_data:{briefing_date:day, force_refresh:true}
         }))?.response;
-      if (managed && (briefingState?.mode !== 'ready' || briefingState.revision !== revision)) return;
+      if (managed && (briefingState?.mode !== 'ready' || briefingState.revision !== revision ||
+          briefingState.lunch_revision !== lunchRevision)) return;
       if (response?.status !== 'ok' || response.day !== day || typeof response.text !== 'string') {
         briefingError = {day, message:briefingFailure(response?.status)};
         return;
@@ -2342,6 +2546,7 @@ function mount(root, host) {
     stopWeather();
     stopBriefingSubscription();
     assistant.stop();
+    stopLunchSubscription();
   }};
 }
 
@@ -2490,7 +2695,7 @@ class FamilyHubLiveEditor extends HTMLElement {
       section.append(picker,add);
       if (key === 'widgets') {
         const presets = document.createElement('div');
-        for (const [type,name] of [['upcoming-event',"What's next"],['countdown','Countdown'],['tonights-dinner',"Tonight's dinner"]]) {
+        for (const [type,name] of [['upcoming-event',"What's next"],['countdown','Countdown'],['tonights-dinner',"Tonight's dinner"],['school-lunch','School lunch']]) {
           if (selected.some(entry => widgetConfig(entry)?.type === type)) continue;
           const button = document.createElement('button');
           button.type = 'button';
@@ -2595,6 +2800,36 @@ class FamilyHubLiveEditor extends HTMLElement {
     recipesToggle.onchange = () => save('recipe_browser', recipesToggle.checked);
     recipesLabel.append(recipesToggle,' Show recipe browser');
     this.append(recipesLabel);
+    const lunch = document.createElement('fieldset');
+    const lunchTitle = document.createElement('legend');
+    lunchTitle.textContent = 'School lunch';
+    const lunchMode = document.createElement('select');
+    for (const [value,name] of [['automatic','Automatic'],['today','Today'],['next','Next school day']]) {
+      lunchMode.add(new Option(name, value));
+    }
+    lunchMode.value = normalized.school_lunch_mode;
+    lunchMode.onchange = () => save('school_lunch_mode', lunchMode.value);
+    const transition = document.createElement('input');
+    transition.type = 'time';
+    transition.value = normalized.school_lunch_transition;
+    transition.onchange = () => {
+      if (transition.value) save('school_lunch_transition', transition.value);
+    };
+    const dayPanel = document.createElement('input');
+    dayPanel.type = 'checkbox';
+    dayPanel.checked = normalized.school_lunch_day_panel;
+    dayPanel.onchange = () => save('school_lunch_day_panel', dayPanel.checked);
+    lunch.append(lunchTitle);
+    for (const [text,control] of [
+      ['Widget display',lunchMode], ['Automatic switch time',transition], ['Show in selected day details',dayPanel]
+    ]) {
+      const row = document.createElement('p');
+      const label = document.createElement('label');
+      label.append(control, ' '+text);
+      row.append(label);
+      lunch.append(row);
+    }
+    this.append(lunch);
     if (warnings.length) {
       const status = document.createElement('p');
       status.textContent = warnings.join(' ');

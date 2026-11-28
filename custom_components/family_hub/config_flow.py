@@ -25,6 +25,7 @@ from . import (
     assistant,
     briefing,
     mealie_read,
+    school_lunch,
     store as chores_store,
     updater,
 )
@@ -590,13 +591,64 @@ class FamilyHubOptionsFlow(config_entries.OptionsFlow):
         return self.async_show_menu(
             step_id="init",
             menu_options=[
-                "settings", "ai_briefing", "mealie", "family_assistant", "reminders", "test_notify", "upcoming", "restore_backup",
+                "settings", "ai_briefing", "school_lunch", "mealie", "family_assistant", "reminders", "test_notify", "upcoming", "restore_backup",
             ],
         )
 
     # Home Assistant's own "Configure" button (Settings -> Devices & Services -> Family Hub -> Configure) already opens this options flow's menu
     async def async_step_settings(self, user_input: dict[str, Any] | None = None):
         return self.async_show_form(step_id="settings", data_schema=vol.Schema({}))
+
+    async def async_step_school_lunch(self, user_input: dict[str, Any] | None = None):
+        """Configure the school menu and the briefing's optional date scope."""
+        saved = self.config_entry.options.get(school_lunch.OPTION, {})
+        errors = {}
+        if user_input is not None:
+            options = dict(self.config_entry.options)
+            if not user_input["enabled"]:
+                options.pop(school_lunch.OPTION, None)
+                return self.async_create_entry(title="", data=options)
+            source = school_lunch.source_options(user_input)
+            if source:
+                options[school_lunch.OPTION] = {"source": source, "ai_scope": user_input["ai_scope"] if user_input["include_in_briefing"] else "off"}
+                return self.async_create_entry(title="", data=options)
+            errors["base"] = "school_lunch_source"
+        schema = vol.Schema({
+            vol.Required("enabled", default=False): selector.BooleanSelector(),
+            vol.Required("type", default="structured"): selector.SelectSelector(
+                selector.SelectSelectorConfig(options=[
+                    {"value": "structured", "label": "Structured sensor"},
+                    {"value": "individual", "label": "Individual dated sensors"},
+                ])
+            ),
+            vol.Optional("entities"): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="sensor", multiple=True)
+            ),
+            **{
+                vol.Required(field, default=default): selector.TextSelector()
+                for field, default in school_lunch.DEFAULT_FIELDS.items()
+            },
+            vol.Required("include_in_briefing", default=False): selector.BooleanSelector(),
+            vol.Required("ai_scope", default="next"): selector.SelectSelector(
+                selector.SelectSelectorConfig(options=[
+                    {"value": "next", "label": "Next school day"},
+                    {"value": "today", "label": "Briefing day"},
+                    {"value": "week", "label": "Full week"},
+                ])
+            ),
+        })
+        scope = saved.get("ai_scope", "off")
+        suggested = {
+            **saved.get("source", {}), "enabled": bool(saved),
+            "include_in_briefing": scope != "off", "ai_scope": scope if scope != "off" else "next",
+        }
+        return self.async_show_form(
+            step_id="school_lunch",
+            data_schema=self.add_suggested_values_to_schema(
+                schema, user_input if user_input is not None else suggested
+            ),
+            errors=errors,
+        )
 
     async def async_step_mealie(self, user_input: dict[str, Any] | None = None):
         """Bind the dashboard to an existing Mealie Dinner calendar."""

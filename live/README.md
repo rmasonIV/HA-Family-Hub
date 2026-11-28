@@ -27,7 +27,10 @@ To test a development checkout on a Home Assistant installation that already has
 | `actions` | Empty list | Up to four unique supported entity IDs. Actions support lights, switches, input booleans, scripts, buttons, input buttons, covers, and climate entities. Covers only offer opening from the closed state and ask for confirmation. |
 | `action_appearance` | Domain icon and theme fill | Map action IDs to an optional `icon`, `off_color`, and `on_color`. Use `off_color` for actions other than toggles. Climate actions also accept an optional `name`. |
 | `ribbon_default` | `expanded` | Starts Quick Actions `expanded` or `collapsed`. The header toggles it for the current visit. When collapsed, the ribbon shows an icon and label for each configured action. Tap any preview to expand the ribbon, then use the expanded control to operate the device. Swipe across the previews if they extend past the card edge. |
-| `widgets` | Empty list | Up to four built-in card configurations, entity IDs, or Family Hub widgets: `upcoming-event`, `countdown`, `tonights-dinner`. |
+| `widgets` | Empty list | Up to four built-in card configurations, entity IDs, or Family Hub widgets: `upcoming-event`, `countdown`, `tonights-dinner`, `school-lunch`. |
+| `school_lunch_mode` | `automatic` | Choose `today`, `next`, or `automatic`. |
+| `school_lunch_transition` | `"15:00"` | Automatic mode switches at this Home Assistant local time. Quote YAML values. |
+| `school_lunch_day_panel` | `false` | Show School lunch in Week and Month day details. |
 | `widget_layout` | `grid` | Responsive side-by-side cards. Use `wide` for a full-width stack at every size. |
 | `appearance.frame` | `off` | `retro_tv` surrounds the calendar with a woodgrain TV frame. |
 | `appearance.seasonal_accent` | `off` | `christmas_retro` adds static holly sprigs to the upper perimeter. |
@@ -149,6 +152,26 @@ Use a Gemini API key and check the API project's quota and billing. Google AI co
 - The integration checks at the configured time, every 15 minutes after it, and when it starts after the scheduled time. An unchanged successful briefing is reused. **Refresh briefing** requests a new result, with a 30-second reuse window for matching requests.
 - Today's last successful briefing survives a restart and appears on cards for users with read access to the selected calendars and forecast. Future briefings live in the open card's memory. An empty day with no forecast gets a fixed message without an AI call.
 - The AI provider receives information from the selected calendars, including times and all-day flags. Titles and locations are optional. Event notes are omitted. If the provider is cloud-hosted, the included data leaves Home Assistant. Make calendar and privacy changes in **Configure → AI Briefing**.
+
+## School lunch
+
+Open **Settings → Devices & services → Family Hub Light → Configure → School Lunch**. Enable the integration and select an existing menu sensor or a group of dated sensors for one school. See the [sensor schema and provider examples](school-lunch.md).
+
+In the Family Hub Live editor, add **School lunch** under **Quick Widgets**. It uses one of the four widget slots. Choose **Today**, **Next school day**, or **Automatic** under **School lunch**. The default automatic cutoff is 3 PM in Home Assistant's configured time zone. **Show in selected day details** is a separate option and works without the widget.
+
+```yaml
+widgets:
+  - type: school-lunch
+school_lunch_mode: automatic
+school_lunch_transition: "15:00"
+school_lunch_day_panel: true
+```
+
+**Today** uses only today's date. **Next school day** shows the earliest later date with menu items within seven days. In **Automatic**, today's menu takes priority before the cutoff when available. At and after the cutoff, the widget looks for the next dated menu. **View weekly menu** opens the Monday–Sunday week containing the previewed menu, or the next available menu if the preview date has none. Missing days display “Menu unavailable for this date.” The selected-day panel always uses the exact selected date.
+
+For the optional AI summary, turn on **Include school lunch in managed AI Briefing** in the School Lunch options. The default scope is **Next school day**. **Briefing day** includes only the requested briefing date. **Full week** includes dated menus from the briefing day forward in the Monday–Sunday week containing the first available menu, within the same seven-day lookahead. If the provider publishes next week's menu early, that next week can become the available week. The integration filters dates before sending menu text to the configured AI Task. The managed briefing sees only the selected scope and up to eight items per date. A briefing reader must also have permission to read the configured sensors when lunch context is enabled.
+
+Open [the local demo](../preview/live.html?lunch) with fictional menus to try the weekday selector and day panel. A development installation needs the updated integration and the Live card for school lunch.
 
 ## Mealie recipe details
 

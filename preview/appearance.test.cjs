@@ -293,3 +293,33 @@ test('legend and modal filter the same events and the editor saves pins across r
   await page.keyboard.press('Escape');
   await dialog.waitFor({state:'hidden'});
 });
+
+test('school lunch keeps the calendar visible and the weekly menu usable on a phone', async t => {
+  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+  t.after(() => browser.close());
+  const page = await browser.newPage({hasTouch:true, viewport:{width:320,height:568}});
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.route(/^https?:/, route => route.abort());
+  const demo = pathToFileURL(join(__dirname, 'live.html'));
+  demo.search = '?lunch';
+  await page.goto(demo.href);
+  await page.getByText('Baked pasta · Chicken wraps', {exact:true}).waitFor();
+  await page.locator('#day-details .lunch-day').getByText('Chickpea salad', {exact:true}).waitFor();
+  assert.ok(await page.locator('#month-grid').isVisible());
+  await page.getByRole('button', {name:'View weekly menu'}).tap();
+  const dialog = page.getByRole('dialog', {name:'Weekly school lunch'});
+  await dialog.getByText('Baked pasta', {exact:true}).waitFor();
+  const box = await dialog.boundingBox();
+  assert.ok(box.x > 0 && box.x + box.width < 320);
+  const thursday = dialog.locator('[data-lunch-date="2026-06-11"]');
+  assert.ok((await thursday.boundingBox()).height >= 44);
+  await thursday.tap();
+  await dialog.getByText('Rice bowls', {exact:true}).waitFor();
+  await dialog.locator('[data-lunch-date="2026-06-09"]').tap();
+  await dialog.getByText('Menu unavailable for this date.').waitFor();
+  await dialog.getByRole('button', {name:'Close weekly menu'}).tap();
+  await dialog.waitFor({state:'hidden'});
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.deepEqual(errors, []);
+});
