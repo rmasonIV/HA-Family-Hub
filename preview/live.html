@@ -39,6 +39,8 @@
   <button type="button" id="theme" aria-pressed="false">Dark theme</button>
   <a href="?legend" id="legend-demo">Calendar legend demo</a>
   <a href="?lunch">School lunch demo</a>
+  <a href="?profiles&lunch">Family Tasks demo</a>
+  <button type="button" id="preview-profile-session" hidden>Simulate admin session</button>
   <button type="button" id="startup" aria-pressed="false">Start collapsed</button>
 </header>
 <details id="calendar-settings" hidden>
@@ -79,7 +81,7 @@
       static observedAttributes = ['icon'];
       set icon(value) { this.setAttribute('icon', value); }
       attributeChangedCallback(_, oldValue, value) {
-        this.textContent = {'mdi:lamps':'💡','mdi:garage':'🚙','mdi:power-plug':'🔌','mdi:play':'▶'}[value] ?? '◆';
+        this.textContent = {'mdi:lamps':'💡','mdi:garage':'🚙','mdi:power-plug':'🔌','mdi:play':'▶','mdi:account-circle-outline':'◉','mdi:paw':'🐾','mdi:dishwasher':'▣','mdi:dog':'🐕'}[value] ?? '◆';
       }
     });
   }
@@ -101,6 +103,7 @@
   const capture = params.has('capture');
   const legendPreview = params.has('legend');
   const lunchPreview = params.has('lunch');
+  const profilesPreview = params.has('profiles');
   if (capture) {
     document.querySelector('header h1').textContent = 'Family Calendar';
     document.querySelectorAll('body > header button, body > header span, body > header a').forEach(element => element.hidden = true);
@@ -198,14 +201,92 @@
     type:'custom:family-hub-live',ribbon_default:capture ? 'collapsed' : 'expanded',default_view:capture ? 'month' : 'month_details',week_start:'sunday',weather_entity:'weather.home',
     mealie:mealiePreview ? undefined : {calendar:'calendar.mealie_dinner',config_entry_id:'demo-entry',url:'https://mealie.example.test',group:'family'},
     recipe_browser:mealiePreview,
+    profiles:profilesPreview,
+    ...(profilesPreview ? {pinned_calendars:['calendar.family','calendar.school']} : {}),
     school_lunch_day_panel:lunchPreview,
     calendars:Object.keys(calendars),actions:['light.living_room','cover.garage','switch.porch','script.movie_time'],
     widgets:['sensor.outdoor_temperature','sensor.humidity', ...(mealiePreview ? [{type:'tonights-dinner'}] : []),
       ...(lunchPreview ? [{type:'school-lunch'}] : [])],action_appearance:{'light.living_room':{icon:'mdi:lamps',on_color:'#d48b22',off_color:'#738da8'}}
   };
+  const familyTasks = {
+    profiles:[
+      {id:'mom',name:'Mom',role:'parent',icon:'mdi:account-circle-outline',todo_entity:'todo.mom'},
+      {id:'dad',name:'Dad',role:'parent',icon:'mdi:account-circle-outline',todo_entity:'todo.dad'},
+      {id:'alex',name:'Alex',role:'child',avatar:'girl',color:'#9acdf5',coins:40},
+      {id:'sam',name:'Sam',role:'child',avatar:'boy',color:'#efadd0',coins:55},
+      {id:'pet',name:'Scout',role:'pet',icon:'mdi:paw'}
+    ].map(profile => ({enabled:true,avatar:'dad',color:'#9acdf5',...profile})),
+    chores:[
+      {id:'dishes',title:'Unload the dishwasher',icon:'mdi:dishwasher',expectation:'Put the clean dishes away.',coins:20},
+      {id:'dog',title:'Feed the dog',icon:'mdi:dog',expectation:'Check the water bowl, too.',coins:10}
+    ].map(chore => ({open:true,occurrence:0,...chore})),
+    catalog:[{id:'game',title:'Extra game time',cost_stars:60}],
+    history:{alex:[],sam:[]}, requests:[]
+  };
+  const previewTodos = {
+    'todo.mom':[{uid:'books',summary:'Pack the library books',status:'needs_action'}],
+    'todo.dad':[{uid:'keys',summary:'Pick up the spare keys',status:'needs_action'}]
+  };
+  let previewAdmin = false;
+
+  function previewTasks({op,data}) {
+    if (op && !previewAdmin && !['submit','request'].includes(op)) throw new Error('Switch to the simulated admin session.');
+    if (op === 'submit') {
+      const chore = familyTasks.chores.find(item => item.id === data.item_id);
+      if (!chore.open || chore.occurrence !== data.occurrence) throw new Error('This chore has already changed.');
+      const profile = familyTasks.profiles.find(item => item.id === data.profile_id);
+      chore.open = false;
+      chore.last = {profile_id:profile.id,name:profile.name,at:new Date().toISOString(),
+        title:chore.title,coins:chore.coins,status:'pending'};
+      familyTasks.history[profile.id].unshift(chore.last);
+    } else if (op === 'approve_chores') {
+      for (const {item_id,occurrence} of data.occurrences) {
+        const chore = familyTasks.chores.find(item => item.id === item_id);
+        if (chore.occurrence !== occurrence || chore.last?.status !== 'pending') continue;
+        chore.last.status = 'approved';
+        familyTasks.profiles.find(item => item.id === chore.last.profile_id).coins += chore.last.coins;
+      }
+    } else if (op === 'reopen' || op === 'return_chore') {
+      const chore = familyTasks.chores.find(item => item.id === data.item_id);
+      if (op === 'return_chore') chore.last.status = 'declined';
+      chore.open = true;
+      chore.occurrence++;
+    } else if (op === 'request') {
+      const reward = familyTasks.catalog.find(item => item.id === data.item_id);
+      const profile = familyTasks.profiles.find(item => item.id === data.profile_id);
+      if (profile.coins < reward.cost_stars) throw new Error('There are not enough coins.');
+      profile.coins -= reward.cost_stars;
+      familyTasks.requests.push({id:crypto.randomUUID(),user_id:profile.id,catalog_item_id:reward.id,
+        title:reward.title,cost_stars:reward.cost_stars,status:'pending'});
+    } else if (op === 'review_reward') {
+      const request = familyTasks.requests.find(item => item.id === data.item_id);
+      request.status = {approve:'approved',decline:'declined',fulfill:'fulfilled'}[data.decision];
+      if (data.decision === 'decline') {
+        familyTasks.profiles.find(item => item.id === request.user_id).coins += request.cost_stars;
+      }
+    } else if (op) {
+      throw new Error('Setup changes are available on a Home Assistant installation.');
+    }
+    const result = structuredClone(familyTasks);
+    result.parent = previewAdmin;
+    result.profiles = result.profiles.filter(profile => previewAdmin || profile.role !== 'parent');
+    return result;
+  }
+  const sessionButton = document.querySelector('#preview-profile-session');
+  if (profilesPreview && !capture) {
+    sessionButton.hidden = false;
+    document.querySelector('body > header span').textContent = 'Family Tasks demo. All actions use fictional data and reset on reload.';
+    sessionButton.onclick = () => {
+      previewAdmin = !previewAdmin;
+      sessionButton.textContent = previewAdmin ? 'Return to kiosk session' : 'Simulate admin session';
+      card.hass = {...hass,user:{id:previewAdmin ? 'demo-admin' : 'demo-kiosk',is_admin:previewAdmin}};
+    };
+  }
   const hass = {
     config:{time_zone:'America/Chicago',unit_system:{temperature:'°F'}},
+    user:profilesPreview ? {id:'demo-kiosk',is_admin:false} : undefined,
     states:{
+      ...(profilesPreview ? {'todo.mom':state('Mom’s list','1'),'todo.dad':state('Dad’s list','1')} : {}),
       ...(briefingPreview ? {
         'input_boolean.family_hub_briefing_enabled':state('Briefing enabled','on'),
         'sensor.family_hub_daily_briefing':state('Daily briefing','2026-06-10',{
@@ -238,6 +319,19 @@
       return () => {};
     }},
     async callWS(message) {
+      if (profilesPreview) {
+        if (message.type.startsWith('family_hub/dashboard_tasks/')) return previewTasks(message);
+        if (message.type === 'family_hub/list_users') return {users:[{id:'demo-kiosk',name:'Kitchen kiosk'}]};
+        if (message.domain === 'todo') {
+          if (!previewAdmin) throw new Error('This list is unavailable in the kiosk preview.');
+          const {entity_id} = message.target;
+          const todos = previewTodos[entity_id];
+          const {item,status} = message.service_data;
+          if (message.service === 'update_item') todos.find(todo => todo.uid === item).status = status;
+          if (message.service === 'add_item') todos.push({uid:crypto.randomUUID(),summary:item,status:'needs_action'});
+          return {response:{[entity_id]:{items:structuredClone(todos)}}};
+        }
+      }
       const day = today.toISOString().slice(0,10);
       if (!capture) {
         switch (message.type) {

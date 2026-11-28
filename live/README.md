@@ -173,6 +173,20 @@ For the optional AI summary, turn on **Include school lunch in managed AI Briefi
 
 Open [the local demo](../preview/live.html?lunch) with fictional menus to try the weekday selector and day panel. A development installation needs the updated integration and the Live card for school lunch.
 
+## Profiles and Family Tasks
+
+Enable **Show Profiles ribbon** in the Live card editor or add `profiles: true` to the card YAML. The ribbon sits above Quick Actions and opens independently.
+
+1. Sign in to Home Assistant as an administrator, open **Profiles → Parent settings**, and add the household profiles. Choose each profile’s role, ribbon icon and optional child avatar color. For adults, select an existing Home Assistant `todo.*` list. Home Assistant handles access to that list.
+2. For the kitchen touchscreen, select a dedicated non-admin Home Assistant account under **Profiles and kitchen touchscreen**, then sign the touchscreen into that account. Keep administrator sessions on a separate device. Give the kiosk account only the Home Assistant and Family Hub permissions it needs. It can switch between enabled child profiles and submit chores or reward requests without a PIN. Approvals, profile settings and coin adjustments require a real Home Assistant admin session. A linked Home Assistant account can also access its matching profile.
+3. Add chores under **Shared chores** and prizes under **Reward catalog**. Children use **Mark done** once. Approve completions under **Approvals** to award coins, or use **Return to chores** to reopen an unapproved submission without an award. Use **Open for next time** when an approved chore is ready to repeat. The shared list shows the last completion and each child sees up to ten recent entries.
+
+Reward requests reserve coins at the submitted price. Approval spends them, declining releases them, and fulfillment is tracked separately. You can pause or retire an individual prize, or pause new requests for a child until a specified time. Successfully saved requests emit the Home Assistant event `family_hub_reward_requested` for optional notification automations. The pause rejects new requests before any reservation or event occurs.
+
+The [local demo](../preview/live.html?profiles&lunch) starts as a fictional kiosk. Use **Simulate admin session** to try approvals and the adult to-do lists. Demo changes reset on reload.
+
+Family Tasks uses the integration’s reward storage and ledger code with a separate catalog and coin accounts. Existing standalone chores, rewards and balances stay in their original cards. Native to-do list access follows Home Assistant’s permissions for the linked entity.
+
 ## Mealie recipe details
 
 Install Home Assistant's Mealie integration, then open **Settings → Devices & services → Family Hub Light → Configure → Mealie**. Enable Mealie and select its Dinner calendar. Keep the same entity under `calendars` in the card editor or YAML. The setup checks that Home Assistant can read the meal plan with its existing credentials. Dashboard accounts need read access to that calendar. Reload the dashboard after changing the connection.

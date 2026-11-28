@@ -223,6 +223,8 @@ def update_catalog_item(rewards: dict[str, Any], item_id: str, **fields: Any) ->
     item = next((it for it in catalog if it.get("id") == item_id), None)
     if item is None:
         raise RewardError("not_found", f"No reward with id {item_id!r}")
+    original = item
+    item = dict(item)
     if "title" in fields:
         title = str(fields["title"] or "").strip()
         if not title:
@@ -261,7 +263,8 @@ def update_catalog_item(rewards: dict[str, Any], item_id: str, **fields: Any) ->
         item["stack_unit_amount"] = stack_unit_amount
     if "stack_unit_label" in fields:
         item["stack_unit_label"] = str(fields["stack_unit_label"] or "").strip()
-    return item
+    original.update(item)
+    return original
 
 
 def delete_catalog_item(rewards: dict[str, Any], item_id: str) -> None:
@@ -317,6 +320,53 @@ def fire_reward_event(hass: Any, rewards: dict[str, Any], event: str, record: di
     except Exception:  # noqa: BLE001 - an event that can't be fired must never undo the redemption
         pass
     return payload
+
+
+def available_balance(rewards: dict[str, Any], user_id: str) -> int:
+    reserved = sum(request["cost_stars"] for request in rewards.get("requests", [])
+                   if request["user_id"] == user_id and request["status"] == "pending")
+    return get_balance(rewards, user_id) - reserved
+
+
+def request_reward(rewards: dict[str, Any], user_id: str, item_id: str) -> dict[str, Any]:
+    profile = rewards.get("dashboard_profiles", {}).get(user_id, {})
+    if profile.get("role") != "child" or not profile.get("enabled", True):
+        raise RewardError("forbidden", "This profile cannot request rewards.")
+    paused_until = profile.get("paused_until")
+    if paused_until and dt_util.utcnow().timestamp() < paused_until:
+        raise RewardError("requests_paused", "Reward requests are paused for this profile.")
+    item = next((item for item in list_catalog(rewards) if item["id"] == item_id), None)
+    if item is None or item.get("paused"):
+        raise RewardError("reward_unavailable", "This reward is unavailable.")
+    cost = int(item["cost_stars"])
+    if available_balance(rewards, user_id) < cost:
+        raise RewardError("insufficient_balance", "There are not enough available coins.")
+    requests = rewards.setdefault("requests", [])
+    if any(row["user_id"] == user_id and row["catalog_item_id"] == item_id
+           and row["status"] == "pending" for row in requests):
+        raise RewardError("already_requested", "This reward is already waiting for approval.")
+    request = {
+        "id": new_redemption_id(), "user_id": user_id, "catalog_item_id": item_id,
+        "title": item["title"], "cost_stars": cost, "status": "pending",
+        "requested_at": dt_util.utcnow().isoformat(),
+    }
+    requests.append(request)
+    return request
+
+
+def review_reward_request(rewards: dict[str, Any], request_id: str, action: str, actor: str) -> None:
+    request = next((row for row in rewards.get("requests", []) if row["id"] == request_id), None)
+    expected = "approved" if action == "fulfill" else "pending"
+    if request is None or request["status"] != expected:
+        raise RewardError("invalid_request", "This reward request has already changed.")
+    if action == "approve":
+        if get_balance(rewards, request["user_id"]) < request["cost_stars"]:
+            raise RewardError("insufficient_balance", "The balance no longer covers this request.")
+        add_stars(rewards, request["user_id"], -request["cost_stars"],
+                  reason=f"Redeemed: {request['title']}", source=LEDGER_SOURCE_REDEEMED)
+    request["status"] = {"approve": "approved", "decline": "declined", "fulfill": "fulfilled"}[action]
+    request[action + "_by"] = actor
+    request[action + "_at"] = dt_util.utcnow().isoformat()
 
 
 def redeem_item(rewards: dict[str, Any], user_id: str, item_id: str) -> dict[str, Any]:

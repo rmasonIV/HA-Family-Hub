@@ -128,11 +128,15 @@ def default_rewards() -> dict[str, Any]:
     return {
         "balances": {}, "catalog": [], "redemptions": [], "suggestions": [],
         "ledger": [], "banks": {}, "bank_usages": [],
+        "dashboard_tasks": {
+            "dashboard_profiles": {}, "dashboard_chores": {}, "requests": [],
+            "balances": {}, "ledger": [], "catalog": [],
+        },
     }
 
 
 async def async_load_rewards(store: Store) -> dict[str, Any]:
-    """Loads the rewards blob, filling in any of the seven top-level keys
+    """Loads the rewards blob, filling in any top-level keys
     that are missing (e.g. an older/partial save, or the very first load)
     with their empty default rather than letting callers each defend
     against a half-shaped dict individually."""
