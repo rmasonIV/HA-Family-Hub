@@ -141,7 +141,7 @@ test('Mealie recipe opens above the calendar and leaves the selected day in plac
   await page.route(/^https?:/, route => route.abort());
   await page.goto(pathToFileURL(join(__dirname, 'live.html')).href+'?mealie');
   const calendar = page.locator('.calendar');
-  const header = page.locator('.quick-header');
+  const header = page.locator('#quick-actions .quick-header');
   await page.locator('#quick-toggle').tap();
   assert.equal(await page.locator('#quick-toggle').getAttribute('aria-expanded'),'false');
   const box = await header.boundingBox();
