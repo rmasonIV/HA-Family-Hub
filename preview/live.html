@@ -216,7 +216,8 @@
       {id:'dad',name:'Dad',role:'parent',avatar:null,color:'#9ab6df',todo_entity:'todo.dad'},
       {id:'alex',name:'Alex',role:'child',avatar:'girl',color:'#9acdf5',coins:40},
       {id:'sam',name:'Sam',role:'child',avatar:'boy',color:'#efadd0',coins:55},
-      {id:'pet',name:'Scout',role:'pet',avatar:'pet',icon:'mdi:dog',color:'#deb78a'}
+      {id:'pet',name:'Scout',role:'pet',avatar:'pet',species:'dog',color:'#deb78a'},
+      {id:'cat',name:'Clover',role:'pet',avatar:'pet',species:'cat',color:'#aeb8e8'}
     ].map(profile => ({enabled:true,avatar:'dad',color:'#9acdf5',...profile})),
     chores:[
       {id:'dishes',title:'Unload the dishwasher',icon:'mdi:dishwasher',expectation:'Put the clean dishes away.',coins:20},
@@ -233,7 +234,12 @@
 
   function previewTasks({op,data}) {
     if (op && !previewAdmin && !['submit','request'].includes(op)) throw new Error('Switch to the simulated admin session.');
-    if (op === 'submit') {
+    if (op === 'save_profile' && data.role === 'pet') {
+      const {profile_id,...values} = data;
+      const profile = familyTasks.profiles.find(item => item.id === profile_id);
+      if (profile) Object.assign(profile,values);
+      else familyTasks.profiles.push({id:crypto.randomUUID(),...values});
+    } else if (op === 'submit') {
       const chore = familyTasks.chores.find(item => item.id === data.item_id);
       if (!chore.open || chore.occurrence !== data.occurrence) throw new Error('This chore has already changed.');
       const profile = familyTasks.profiles.find(item => item.id === data.profile_id);

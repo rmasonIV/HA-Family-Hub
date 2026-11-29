@@ -372,7 +372,15 @@ test('the Profiles ribbon shares avatar identities with the dialog', async t => 
 
   await collapsed.getByRole('button', {name:'Scout', exact:true}).click();
   await dialog.getByRole('heading', {name:'Scout', exact:true}).waitFor();
+  await dialog.getByRole('heading', {name:'Care summary'}).waitFor();
+  await dialog.getByText('No recent pet care activity.').waitFor();
   assert.equal(await dialog.locator('.profile-coins').count(), 0);
+  assert.equal(await dialog.getByText('Unload the dishwasher').count(), 0);
+  await dialog.getByRole('button', {name:'Close Family Tasks'}).click();
+  const clover = collapsed.getByRole('button', {name:'Clover', exact:true});
+  assert.equal(await clover.locator('ha-icon').getAttribute('icon'), 'mdi:cat');
+  await clover.click();
+  await dialog.getByText('Cat profile').waitFor();
   await dialog.getByRole('button', {name:'Close Family Tasks'}).click();
   await toggle.click();
   assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
