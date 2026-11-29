@@ -6,18 +6,37 @@ Family Hub Live combines a Week or Month calendar, Quick Actions, and built-in H
 
 1. Install or update the `rmasonIV/HA-Family-Hub` integration through HACS, then restart Home Assistant.
 2. Open the dashboard in edit mode and add **Family Hub Live**. Choose a **Panel** view if this card should fill a dedicated wall display.
-3. Select calendars, Quick Actions, widget entities, and a weather entity in the visual editor. For full widget card options, switch to **Show code editor** and edit `widgets` as YAML.
+3. Set up the calendar list under **Settings → Devices & services → Family Hub Light → Configure → Calendars**. Use the visual card editor for Quick Actions, widgets, weather and legend pins. For full widget card options, switch to **Show code editor** and edit `widgets` as YAML.
 
 The integration registers the resource automatically for UI-managed dashboards. For YAML-managed resources, load `/family_hub/family-hub-live.js` as a JavaScript module. Remove any older manual resource for the same card before loading the integration-managed copy.
 
 To test a development checkout on a Home Assistant installation that already has Family Hub Live, copy the branch's `custom_components/family_hub/card/family-hub-live.js` to the Home Assistant `www` directory under a distinct filename. Temporarily replace the existing Family Hub Live dashboard resource with that file's `/local/…` URL, configured as a JavaScript module. Keep a copy of the original resource entry and restore it after testing. Reload the frontend after switching resources.
 
+## Configure and migrate calendars
+
+1. Open **Settings → Devices & services → Family Hub Light → Configure → Calendars**. Use **Add a calendar** or **Edit, reorder or remove a calendar**. The **Position** field is one-based and sets shared display order.
+2. Set **Display in Family Hub Live**, **Include in AI Briefing context** and **Allow in Event Assistant** independently for each entity. Existing integration AI selections are prefilled in the shared list on first use with **Display** off. Copy your dashboard's display choices and colors from YAML, and turn **Display** on for the calendars you want shown. Calendar entries can serve an AI feature while hidden from the dashboard.
+3. Once the shared list is ready, open **Choose calendar source** and turn on **Use the integration calendar list**. Leave the old dashboard YAML in place while checking AI scope and write targets. Then remove the card's `calendars` key to inherit the shared display list. Remove per-calendar YAML name/color overrides only where you want the shared values. Keep presentation settings such as `pinned_calendars`, widgets and layout.
+4. For Mealie, use **Configure → Mealie** and select the existing Mealie Dinner entity. Keep its optional browser URL and group slug here, and include Dinner in the display list for the Tonight's Dinner widget and calendar recipe details. Remove the card's legacy `mealie` block after verifying the integration setup. The existing Home Assistant Mealie integration supplies the server-side connection and API token.
+
+| Setting | Precedence |
+| --- | --- |
+| Dashboard calendar membership and order | Explicit card YAML `calendars` → enabled shared list with **Display** on → empty list |
+| Dashboard names and colors | Per-entity YAML overrides → shared values → Home Assistant friendly name and rotating palette |
+| AI Briefing and Event Assistant inputs | Enabled shared list, filtered by role → each feature's existing integration settings while shared management is off |
+| Mealie recipe connection | Valid legacy card `mealie` block → **Configure → Mealie**, backed by Home Assistant's Mealie integration |
+
+The shared list applies to Family Hub Live, integration-managed AI Briefing, and Event Assistant. Existing reminder settings, the original Family Hub calendar and any standalone YAML briefing package keep their own settings. Switching off **Use the integration calendar list** restores legacy AI selections and keeps your shared list saved. To roll back dashboard inheritance, restore your original `calendars` YAML. Reload the dashboard after changing configuration to see the update immediately.
+
+Google Calendar, Remote Calendar, Mealie Dinner and sports ICS calendars all use the same Home Assistant `calendar.*` selector and read path. Remote or ICS calendars without event creation capability can be displayed and summarized. Event Assistant checks creation support, availability, and the signed-in user's read and control permissions each time it offers or confirms a write. The Mealie browser URL is optional and must contain no credentials. The shared calendar response contains only readable calendar entities and their display settings.
+
 ## Settings
 
 | Key | Default | Behavior |
 | --- | --- | --- |
-| `calendars` | Empty list | Home Assistant `calendar.*` entity IDs, in legend order. |
-| `calendar_colors` | Rotating palette | Map calendar IDs to quoted six-digit hex colors. The same color appears in the legend, cells, and event details. |
+| `calendars` | Shared display list when enabled | Optional ordered list of Home Assistant `calendar.*` IDs for this dashboard. An explicit `[]` shows no calendars. |
+| `calendar_names` | Shared names or Home Assistant friendly names | Map calendar IDs to display names for this dashboard. |
+| `calendar_colors` | Shared colors or rotating palette | Map calendar IDs to quoted six-digit hex colors. The same color appears in the legend, cells, and event details. |
 | `pinned_calendars` | All calendars eligible for the legend | List of calendar IDs to pin. Use `[]` to put every calendar in **Other Calendars**. |
 | `show_legend` | `true` | Show the calendar legend and its overflow control. |
 | `daily_briefing` | Integration setting | Set to `false` to hide AI Briefing on this card. Set to `true` to show status even before setup or to use an existing YAML package. |
@@ -81,7 +100,7 @@ Past events are lightly dimmed in the calendar, including day details, and retai
 ## Family Assistant
 
 1. Add or configure an **AI Task** in Home Assistant. For a local setup, start with the built-in Ollama integration and choose a model that supports structured output.
-2. Open **Settings → Devices & services → Family Hub Light → Configure → Family Assistant**. Enable Assistant, select the AI Task, choose which calendars it can write to, and optionally choose a default. A calendar must support Home Assistant's **Create calendar event** action.
+2. Open **Settings → Devices & services → Family Hub Light → Configure → Family Assistant**. Enable Assistant, select the AI Task, choose an optional default, and select writable calendars there or under **Calendars** when using the shared list. A calendar must support Home Assistant's **Create calendar event** action.
 3. In Family Hub Live, select **Add event with Assistant**. Type a request such as “Soccer practice Friday at 6 PM for 90 minutes on Family.” Review the calendar, title, time, and any notes or location. Select **Create event** once the preview is correct.
 
 After Home Assistant confirms the save, Family Hub Live shows the event immediately if its calendar and date are visible. Home Assistant refreshes the target calendar in the background, and the card rechecks the calendar for up to a minute if the provider is slow to list the event. The calendar result replaces the temporary display when it arrives. Calendar filters still apply. If the event disappears after the refresh attempts, check the target calendar before submitting it again.

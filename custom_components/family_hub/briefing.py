@@ -22,6 +22,7 @@ from homeassistant.helpers.start import async_at_start
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from . import calendar_settings
 from .const import DOMAIN
 from .school_lunch import BRIEFING_SCOPES, OPTION as LUNCH_OPTION, briefing_menu, read_menu
 from .school_lunch_websocket_api import can_read as can_read_lunch
@@ -390,6 +391,10 @@ def _briefing(hass: HomeAssistant) -> Briefing | None:
 
 async def async_setup_entry(hass, entry, entry_data: dict) -> None:
     options = entry.options.get(OPTION)
+    if options is not None:
+        options = {**options, CONF_CALENDARS: calendar_settings.targets(
+            entry.options, "briefing", options.get(CONF_CALENDARS, [])
+        )}
     source = entry_data.get(LUNCH_OPTION)
     scope = entry.options.get(LUNCH_OPTION, {}).get("ai_scope")
     lunch = {"source": source, "scope": scope} if source and scope in BRIEFING_SCOPES else None
