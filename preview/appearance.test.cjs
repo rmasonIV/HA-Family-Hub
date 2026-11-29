@@ -433,7 +433,7 @@ test('Kitchen uses the existing dinner, recipe and lunch data on wall and phone 
       assert.ok(await kitchen.getByText('Leftovers',{exact:true}).isVisible());
       assert.ok(await kitchen.getByText(/Turkey taco bowls/).isVisible());
       assert.ok(await kitchen.getByText('Baked pasta',{exact:true}).isVisible());
-      assert.equal(await kitchen.getByRole('link',{name:'Open Mealie'}).getAttribute('href'),'https://mealie.example.test/');
+      assert.equal(await kitchen.getByRole('link',{name:'Open meal planner in Mealie'}).getAttribute('href'),'https://mealie.example.test/');
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await kitchen.getByRole('button',{name:'View recipe: Lemon chickpea bowls'}).tap();
       const recipe = page.locator('#recipe-details');
@@ -452,6 +452,14 @@ test('Kitchen uses the existing dinner, recipe and lunch data on wall and phone 
         card.setConfig({...card.cardConfig,kitchen_mealie_link:false}));
       await kitchen.getByText('Lemon chickpea bowls',{exact:true}).waitFor();
       assert.equal(await kitchen.locator('#kitchen-mealie').isVisible(),false);
+      const recipeLinks = page.locator('.meal-recipe a');
+      await kitchen.locator('.meal-recipe a').waitFor({state:'attached'});
+      assert.ok(await recipeLinks.count() >= 2);
+      for (const link of await recipeLinks.all()) assert.equal(await link.isVisible(),false);
+      assert.ok(await kitchen.getByRole('button',{name:'View recipe: Lemon chickpea bowls'}).isVisible());
+      await page.locator('#month-view').tap();
+      await page.locator('#widget-panel .meal-recipe a').waitFor();
+      await page.locator('#kitchen-view').tap();
       assert.ok(await kitchen.getByText(/Turkey taco bowls/).isVisible());
       assert.deepEqual(errors,[]);
     });

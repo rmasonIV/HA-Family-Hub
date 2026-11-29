@@ -654,6 +654,7 @@ small,.muted,.day-event summary .description-preview {color:var(--secondary-text
 }
 .calendar-legend {display:flex;flex:1 1 0;contain:inline-size;gap:6px;padding:0;margin:0;min-inline-size:min(120px,100%);list-style:none;font-size:.85rem}
 .calendar-legend[hidden],#kitchen-view[hidden],#kitchen [hidden]{display:none}
+#layout.kitchen-hide-mealie .meal-recipe a{display:none}
 .calendar-header.kitchen-active{justify-content:flex-end}
 .kitchen-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-block-end:12px}
 .kitchen-header h3,.kitchen-grid h4{margin:0}
@@ -789,7 +790,7 @@ ${decorated ? `<div class="calendar-surround" data-frame="${frame}" data-seasona
 <section id="kitchen" aria-labelledby="kitchen-title" hidden>
   <div class="kitchen-header">
     <h3 id="kitchen-title">Kitchen</h3>
-    <a id="kitchen-mealie" target="_blank" rel="noopener noreferrer" hidden>Open Mealie ↗</a>
+    <a id="kitchen-mealie" target="_blank" rel="noopener noreferrer" hidden>Open meal planner in Mealie ↗</a>
   </div>
   <p id="kitchen-status" class="muted" role="status" hidden></p>
   <div class="kitchen-grid">
@@ -2688,7 +2689,7 @@ function mount(root, host) {
         link.href = new URL(`g/${group}/r/${recipe.slug}`, base).href;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
-        link.textContent = 'Open in Mealie ↗';
+        link.textContent = 'Open recipe in Mealie ↗';
         link.setAttribute('aria-label', `Open ${title} in Mealie (new tab)`);
       }
       if (base && typeof recipe.image === 'string' && recipe.image.trim() && isPathSegment(recipe.recipe_id)) {
@@ -3012,6 +3013,7 @@ function mount(root, host) {
 
   function renderCalendar(refreshEvents = true) {
     kitchen.hidden = !kitchenView;
+    document.getElementById('layout').classList.toggle('kitchen-hide-mealie', kitchenView && !host.config.kitchen_mealie_link);
     document.getElementById('calendar-assistant').hidden = kitchenView;
     legend.closest('.calendar-header').classList.toggle('kitchen-active', kitchenView);
     legend.hidden = kitchenView || !host.config.show_legend || !legendItems.length;
@@ -3410,7 +3412,7 @@ class FamilyHubLiveEditor extends HTMLElement {
     defaults.append(profilesLabel);
     for (const [key, title] of [
       ['kitchen','Show Kitchen view'],
-      ['kitchen_mealie_link','Show Open Mealie shortcut in Kitchen'],
+      ['kitchen_mealie_link','Show Mealie links in Kitchen'],
       ['kitchen_school_lunch','Show school lunch in Kitchen']
     ]) {
       if (key !== 'kitchen' && !normalized.kitchen) continue;
