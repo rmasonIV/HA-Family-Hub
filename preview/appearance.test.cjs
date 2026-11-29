@@ -555,7 +555,7 @@ test('pet care appears when reported and history filters preserve verification s
   await page.keyboard.press('Escape');
   await page.getByRole('button',{name:'Simulate admin session'}).click();
   await ribbon.getByRole('button',{name:'Parent settings'}).click();
-  await profile.getByRole('button',{name:'Approve selected chores'}).click();
+  await profile.getByRole('button',{name:'Approve',exact:true}).click();
   await profile.getByText('Saved.',{exact:true}).waitFor();
   await page.keyboard.press('Escape');
   await ribbon.getByRole('button',{name:'Scout',exact:true}).click();

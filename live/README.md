@@ -202,7 +202,7 @@ Enable **Show Profiles ribbon** in the Live card editor or add `profiles: true` 
 
 1. Sign in to Home Assistant as an administrator, open **Profiles → Parent settings**, and add the household profiles. Choose each profile’s role, avatar and color. An optional Material Design icon takes precedence over the avatar in both the ribbon and profile dialog. Profiles without a usable avatar or icon use an account or paw icon. For adults, select an existing Home Assistant `todo.*` list. Home Assistant handles access to that list.
 2. For a shared display, select an active, non-admin Home Assistant user under **Profiles and shared display → Shared display account**, then sign the display into that account. Choose **None** to clear the assignment. Keep administrator sessions on a separate device. Give the kiosk account only the Home Assistant and Family Hub permissions it needs. It can switch between enabled child profiles and submit chores or reward requests without a PIN. Approvals, profile settings and coin adjustments require a real Home Assistant admin session. A linked Home Assistant account can also access its matching profile.
-3. Add chores under **Shared chores** and prizes under **Reward catalog**. Children use **Mark done** once. Approve completions under **Approvals** to award coins, or use **Return to chores** to reopen an unapproved submission without an award. Use **Open for next time** when an approved chore is ready to repeat. The shared list shows the last completion and each child sees up to ten recent entries.
+3. Add chores under **Chores** and prizes under **Reward catalog**. Choose a claim mode and reset schedule for each chore. Children use **Mark done** on their profile, where current availability and expandable completion history are shown separately.
 
 Reward requests reserve coins at the submitted price. Approval spends them, declining releases them, and fulfillment is tracked separately. You can pause or retire an individual prize, or pause new requests for a child until a specified time. Successfully saved requests emit the Home Assistant event `family_hub_reward_requested` for optional notification automations. The pause rejects new requests before any reservation or event occurs.
 
@@ -211,6 +211,46 @@ Both ribbon states show the same profile identities. Select a name or avatar to 
 The [local demo](../preview/live.html?profiles&lunch) starts as a fictional kiosk. Use **Simulate admin session** to see adults, children and Scout together. Use **Dark theme** and the **Profiles** toggle to try both themes and ribbon states. Demo changes reset on reload.
 
 Family Tasks uses the integration’s reward storage and ledger code with a separate catalog and coin accounts. Existing standalone chores, rewards and balances stay in their original cards. Native to-do list access follows Home Assistant’s permissions for the linked entity.
+
+### Chore claim modes and reset schedules
+
+In **Profiles → Parent settings → Chores**, set the name, icon, expectation, and reward. Assign specific child profiles or use **All active children** to include future profiles automatically. Choose how often each child can submit a claim.
+
+| Claim mode | What happens when a child marks it done |
+| --- | --- |
+| Shared Household | One pending claim holds the current occurrence. Approval completes it for everyone. Rejection releases it. |
+| Individual | Each assigned child may submit and earn the full reward once per occurrence. Their claims are reviewed independently. |
+| Repeatable | Each child can have one pending claim at a time and can submit again immediately after approval or rejection. There is no daily claim limit. |
+
+Shared Household and Individual support **Manual**, **Daily**, **Weekly**, **Selected days**, or **Every N days**. Manual stays on the current occurrence until a parent selects **Open for next time** after an approval. Find that action beside the approved chore in **Approvals** or open the chore under **Chores**. Scheduled occurrences reset at midnight in Home Assistant’s configured time zone. Weekly resets on Monday. Selected days reset at the start of each checked weekday. Each occurrence remains available until completed or the next reset. Every N days counts local calendar days from the date the schedule was configured. Editing the effective reset schedule starts a fresh occurrence.
+
+A pending claim stays in the approval queue across resets and blocks another claim from that child for the same chore until reviewed. Other eligible children can claim a new occurrence, subject to the claim mode. A late approval credits the original occurrence. Availability is derived from the schedule and saved claims, so restarts and missed midnights do not lose claims, erase history, or alter balances.
+
+| Chore | Claim mode | Reset behavior |
+| --- | --- | --- |
+| Laundry | Repeatable | Immediately after approval or rejection |
+| Load Dishes | Repeatable | Immediately after approval or rejection |
+| Unload Dishes | Repeatable | Immediately after approval or rejection |
+| Feed Pet | Shared Household | Scheduled occurrence, for example Daily |
+| Water Plants | Shared Household | Configured recurrence, for example Selected days |
+| Make Bed | Individual | Daily |
+| Clean Bedroom | Individual | Weekly |
+
+These are example configurations. With Laundry assigned to Kendall and Kamryn at four coins, both can submit independently and each approval awards four coins. After approval, that child can claim Laundry again and the previous approval remains in their history.
+
+### Reviewing claims and awarding credit
+
+A Home Assistant administrator can open **Approvals** to see the child, chore, submitted reward, and time. Approve a claim individually or confirm **Approve all** to approve the claims shown. Use **Reject…** to release the claim without awarding coins and optionally give the child a reason. Leave **Parent approval required** enabled for repeatable chores when a parent should check each claim. Turning it off approves eligible submissions and awards coins immediately.
+
+To give chore credit directly, open the chore and choose **Award chore credit**. Select one or more eligible children for Individual or Repeatable chores, or one child for Shared Household. Existing pending claims can be approved from **Approvals**. Manual awards use the same claim history, coin ledger and pet care records as child submissions.
+
+Use **Undo approval** in the chore’s **Completion history** to reverse the original award and void its associated pet care activity. The reversal keeps both ledger entries and uses the original award amount even if the configured reward changed. If the coins have already been spent, the reversal can leave a negative balance. That occurrence becomes available again if it is current and no other claim holds it.
+
+### Upgrade from the original Family Tasks chores
+
+The original Live workflow applied a single completion status to the household. Submission closed the chore for everyone, approval left it closed, and a parent reopened it manually. Rejecting a pending submission reopened it immediately. Live chores previously had no scheduled reset or per-profile assignments.
+
+Existing Live chores upgrade automatically to **Shared Household**, **Manual**, and **Parent approval required**, with **All active children** assigned. The upgrade retains the current occurrence, saved history, pending approvals, balances, ledger entries and pet links. Newly approved claims and manual awards link directly to their coin transactions. Approvals that were already completed before the upgrade can be viewed in history and lack the transaction link required for **Undo approval**.
 
 ## Kitchen view
 
@@ -392,16 +432,16 @@ Choose **Kitchen demo** to try the Kitchen view with a recipe, upcoming dinners,
 
 ### Pet-linked chores and care history
 
-Open **Profiles → Parent settings → Shared chores**. Choose **Pet Care**,
+Open **Profiles → Parent settings → Chores**. Choose **Pet Care**,
 select an active pet and choose the care activity. Existing household chores
 stay as configured. If a chore already has a saved pet reference, open it
 and save a care type to start logging future completions. Older completions
 remain in ordinary chore history.
 
 A new completion appears immediately in the pet profile as reported. Parent
-approval verifies it and applies the existing coin rules. Returning a chore
-marks the care entry rejected. Reopening an approved repeat chore retains its
-verified entry. Archive a pet to preserve its history and remove it from
+approval verifies it and applies the existing coin rules. Rejecting a claim
+marks the care entry rejected. A reset retains verified entries. Each repeatable
+claim records its own care activity and completing profile. Archive a pet to preserve its history and remove it from
 selection. Reactivate the same profile to bring the history back to the ribbon.
 
 Use **View activity history** to filter by activity and dates in Home

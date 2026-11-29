@@ -941,11 +941,100 @@ test('Profiles ribbon uses server state and submits a shared chore occurrence in
   find('[data-action=submit]').click();
   await tick();
   assert.deepEqual(requests.at(-1).data, {profile_id:'profile-k',item_id:'dishes',occurrence:2});
-  assert.match(find('#profile-body').textContent, /Last done by Alex/);
-  assert.match(find('#profile-body').textContent, /Waiting for approval/);
+  assert.match(find('#profile-body').textContent, /Pending approval/);
+  assert.equal(find('[data-action=submit]'), null);
   find('[data-key=rewards]').click();
   await tick();
   assert.match(find('#profile-body').textContent, /20 more coins to go/);
+});
+
+test('Chore cards use selected-profile availability independently of claim history', async t => {
+  const profiles = [
+    {id:'kendall',name:'Kendall',role:'child',avatar:'girl',color:'#9acdf5',enabled:true,coins:1},
+    {id:'kamryn',name:'Kamryn',role:'child',avatar:'girl',color:'#f1c1e5',enabled:true,coins:1},
+  ];
+  const base = {coins:1,icon:'mdi:checkbox-marked-outline',occurrence:0};
+  const approved = {profile_id:'kendall',status:'approved',at:'2026-11-21T02:00:00Z',awarded_coins:1};
+  const available = {status:'available'};
+  const repeatable = {...base,id:'laundry',title:'Laundry',claim_mode:'repeatable',claims:[approved],
+    availability:{kendall:available,kamryn:{status:'pending'}}};
+  const individual = {...base,id:'bed',title:'Make bed',claim_mode:'individual',claims:[approved],
+    availability:{kendall:{status:'approved',next_at:'2026-11-22T00:00:00-06:00'},kamryn:available}};
+  const shared = {...base,id:'pet',title:'Feed pet',claim_mode:'shared',claims:[approved],
+    availability:{kendall:{status:'approved'},kamryn:{status:'household_done'}}};
+  const requests = [];
+  const state = {profiles,chores:[repeatable,individual,shared],history:{},catalog:[],requests:[],parent:false};
+  const {find,window} = setup(t,{profiles:true},{
+    user:{id:'kiosk'},
+    async callWS(message) {
+      if (message.op === 'submit') {
+        requests.push(JSON.parse(JSON.stringify(message.data)));
+        repeatable.availability.kendall = {status:'pending'};
+      }
+      return structuredClone(state);
+    }
+  });
+  window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  await tick();
+  find('[data-action=profile][data-key=kendall]').click();
+  await tick();
+  assert.ok(find('[data-action=submit][data-key=laundry]'));
+  assert.equal(find('[data-action=submit][data-key=bed]'), null);
+  assert.match(find('#profile-body').textContent,/Next scheduled reset/);
+  assert.match(find('#profile-body').textContent,/Available again/);
+  assert.match(find('#profile-body').textContent,/Last completed/);
+  assert.match(find('#profile-body').textContent,/\+1 coin\b(?!s)/);
+  assert.ok([...find('#profile-body').querySelectorAll('summary')].some(el => el.textContent === 'Completion history'));
+  find('[data-action=submit][data-key=laundry]').click();
+  await tick();
+  assert.equal(find('[data-action=submit][data-key=laundry]'), null);
+  assert.equal(requests[0].profile_id,'kendall');
+  assert.match(requests[0].request_id,/^[a-f0-9]{32}$/);
+  find('[data-action=profile][data-key=kamryn]').click();
+  await tick();
+  assert.ok(find('[data-action=submit][data-key=bed]'));
+  assert.equal(find('[data-action=submit][data-key=laundry]'), null);
+  assert.match(find('#profile-body').textContent,/Completed by another household member/);
+});
+
+test('Approve all confirms and sends each pending claim ID', async t => {
+  const claims = ['Kendall','Kamryn'].map(name => ({id:`laundry:${name}`,profile_id:name,name,title:'Laundry',
+    status:'pending',coins:4,at:'2026-11-21T02:00:00Z'}));
+  const chore = {id:'laundry',title:'Laundry',coins:4,claims,occurrence:3};
+  const state = {profiles:[],chores:[chore],history:{},catalog:[],requests:[],parent:true};
+  const requests = [];
+  const {window,find} = setup(t,{profiles:true},{
+    user:{id:'admin',is_admin:true},
+    async callWS(message) {
+      if (message.type === 'family_hub/list_users') return {users:[]};
+      if (message.type === 'family_hub/dashboard_tasks/kiosk_users') return {users:[]};
+      if (message.op) requests.push(JSON.parse(JSON.stringify(message.data)));
+      if (message.op === 'review_claims') {
+        claims.forEach(claim => { claim.status = 'approved'; });
+        chore.can_reset = true;
+      }
+      if (message.op === 'reopen') chore.can_reset = false;
+      return structuredClone(state);
+    }
+  });
+  window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  await tick();
+  find('[data-action=settings]').click();
+  await tick();
+  assert.match(find('[data-claim-approvals]').textContent,/Kendall · Laundry/);
+  assert.match(find('[data-claim-approvals]').textContent,/Kamryn · Laundry/);
+  window.confirm = () => false;
+  find('[data-action=approve-all-claims]').click();
+  await tick();
+  assert.equal(requests.length,0);
+  window.confirm = () => true;
+  find('[data-action=approve-all-claims]').click();
+  await tick();
+  assert.deepEqual(requests,[{claim_ids:['laundry:Kendall','laundry:Kamryn'],decision:'approve'}]);
+  find('[data-claim-approvals] [data-action=reopen]').click();
+  await tick();
+  assert.deepEqual(requests[1],{item_id:'laundry',occurrence:3});
+  assert.equal(find('[data-claim-approvals] [data-action=reopen]'),null);
 });
 
 test('integration calendars supply display order, names and colors while YAML can override them', async t => {

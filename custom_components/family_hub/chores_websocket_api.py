@@ -1,6 +1,7 @@
 """Websocket API for the Chores/Rewards/Permissions feature area - everything family-hub-chores-card.js, family-hub-my-chores-card.js"""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import logging
@@ -17,6 +18,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.util import dt as dt_util
 
+from . import dashboard_chore_claims as dashboard_claims
 from . import chore_engine, goal_engine, libraries, privacy_mode_shared, reward_engine, routine_engine, routine_library, sensor as timer_sensor, store as chores_store, switch as device_settings_switch, timer_engine
 from .const import (
     ALARM_AUTO_STOP_SECONDS,
@@ -3957,21 +3959,45 @@ def _dashboard_state(connection, rewards):
         cards.append(card)
     chores = []
     history = {key: [] for key in children}
+    now = dt_util.utcnow()
     if children or admin:
         for chore_id, chore in rewards.get("dashboard_chores", {}).items():
-            recent = chore.get("history", [])
-            last = None
-            if recent:
-                last = {field: recent[-1][field] for field in ("profile_id", "at", "status", "title", "coins")}
-                last["name"] = profiles[last["profile_id"]]["name"]
-            card = {field: value for field, value in chore.items() if field != "history"}
-            if not admin and card.get("subject_profile_id") not in visible:
-                card.pop("subject_profile_id", None)
-                card.pop("care_type", None)
-            chores.append(card | {"id": chore_id, "last": last})
-            for entry in recent:
-                if entry["profile_id"] in history:
-                    history[entry["profile_id"]].append({"title": entry["title"], "at": entry["at"], "status": entry["status"]})
+            current, next_at = dashboard_claims.occurrence(chore, now)
+            availability = {
+                pid: dashboard_claims.availability(chore, pid, current, next_at)
+                for pid in children if dashboard_claims.eligible(chore, profiles, pid)
+            }
+            recent = []
+            for claim in reversed(chore["history"]):
+                pid = claim["profile_id"]
+                if not admin and pid not in children:
+                    continue
+                if admin:
+                    row = claim | {"name": profiles.get(pid, {}).get("name", "Archived profile")}
+                else:
+                    row = {field: claim[field] for field in
+                           ("profile_id", "at", "status", "title", "coins", "occurrence", "awarded_coins", "rejection_reason")
+                           if field in claim}
+                recent.append(row)
+                if pid in history:
+                    history[pid].append({field: row[field] for field in ("title", "at", "status")})
+            if not (admin or availability or recent):
+                continue
+            card = {field: value for field, value in chore.items() if field not in ("history", "revision")}
+            if not admin:
+                card.pop("assigned_profiles", None)
+                if card.get("subject_profile_id") not in visible:
+                    card.pop("subject_profile_id", None)
+                    card.pop("care_type", None)
+            can_reset = chore["recurrence"] == "manual" and any(
+                row["occurrence"] == current and row["status"] == "approved" for row in recent
+            )
+            last = next(iter(recent), None)
+            # Keep the shared/manual projection for older dashboard clients.
+            chores.append(card | {"id": chore_id, "occurrence": current, "availability": availability,
+                                  "claims": recent, "can_reset": can_reset, "last": last,
+                                  "open": not last or last["occurrence"] != current
+                                  or last["status"] not in ("pending", "approved")})
     for key, entries in history.items():
         history[key] = sorted(entries, key=lambda entry: entry["at"], reverse=True)[:10]
     catalog = reward_engine.list_catalog(rewards) if children or admin else []
@@ -4025,13 +4051,27 @@ async def ws_dashboard_kiosk_users(hass, connection, msg):
 
 _DASHBOARD_TEXT = vol.All(str, vol.Length(max=240))
 _DASHBOARD_ID = vol.All(str, vol.Length(min=1, max=80))
+_DASHBOARD_OCCURRENCE = vol.Any(vol.All(int, vol.Range(min=0)), vol.Match(r"^\d+/\d{4}-\d{2}-\d{2}$"))
+_DASHBOARD_CLAIM_ID = vol.All(str, vol.Length(min=1, max=240))
+_DASHBOARD_REQUEST_ID = vol.Match(r"^[a-f0-9]{32}$")
 _DASHBOARD_COINS = vol.All(int, vol.Range(min=0, max=9999))
 _PET_SPECIES = ("dog", "cat", "other")
 _PET_AVATARS = ("pet", "dog", "cat", "paw")
 _PET_CARE_TYPES = ("feeding", "water", "walking", "litter", "grooming", "medication", "other")
 _DASHBOARD_OPS = {
     "submit": {vol.Required("profile_id"): _DASHBOARD_ID, vol.Required("item_id"): _DASHBOARD_ID,
-               vol.Required("occurrence"): vol.All(int, vol.Range(min=0))},
+               vol.Required("occurrence"): _DASHBOARD_OCCURRENCE,
+               vol.Optional("request_id"): _DASHBOARD_REQUEST_ID},
+    "review_claims": {
+        vol.Required("claim_ids"): vol.All([_DASHBOARD_CLAIM_ID], vol.Length(min=1, max=1600)),
+        vol.Required("decision"): vol.In(("approve", "reject", "reverse")),
+        vol.Optional("reason", default=""): _DASHBOARD_TEXT,
+    },
+    "manual_award": {
+        vol.Required("item_id"): _DASHBOARD_ID, vol.Required("occurrence"): _DASHBOARD_OCCURRENCE,
+        vol.Required("profile_ids"): vol.All([_DASHBOARD_ID], vol.Length(min=1, max=16)),
+        vol.Required("request_id"): _DASHBOARD_REQUEST_ID,
+    },
     "request": {vol.Required("profile_id"): _DASHBOARD_ID, vol.Required("item_id"): _DASHBOARD_ID},
     "approve_chores": {vol.Required("occurrences"): vol.All([{
         vol.Required("item_id"): _DASHBOARD_ID, vol.Required("occurrence"): vol.All(int, vol.Range(min=0)),
@@ -4042,6 +4082,12 @@ _DASHBOARD_OPS = {
                      vol.Required("occurrence"): vol.All(int, vol.Range(min=0))},
     "save_chore": {vol.Optional("item_id"): _DASHBOARD_ID, vol.Required("title"): _DASHBOARD_TEXT,
                    vol.Required("coins"): _DASHBOARD_COINS, vol.Required("expectation"): _DASHBOARD_TEXT,
+                   vol.Optional("claim_mode"): vol.In(dashboard_claims.MODES),
+                   vol.Optional("recurrence"): vol.In(dashboard_claims.RECURRENCES),
+                   vol.Optional("weekdays"): vol.All([vol.All(int, vol.Range(min=0, max=6))], vol.Length(max=7)),
+                   vol.Optional("interval_days"): vol.All(int, vol.Range(min=1, max=365)),
+                   vol.Optional("assigned_profiles"): vol.Any(None, vol.All([_DASHBOARD_ID], vol.Length(max=16))),
+                   vol.Optional("requires_approval"): bool,
                    vol.Optional("subject_profile_id"): vol.Any(None, _DASHBOARD_ID),
                    vol.Optional("care_type"): vol.Any(None, vol.In(_PET_CARE_TYPES)),
                    vol.Required("icon"): vol.Match(r"^mdi:[a-z0-9-]{1,64}$")},
@@ -4120,7 +4166,8 @@ def _dashboard_apply(rewards, op, data, actor):
     target = data.get("item_id")
     profile_id = data.get("profile_id")
     profile = profiles.get(profile_id)
-    now = dt_util.utcnow().isoformat()
+    now_dt = dt_util.utcnow()
+    now = now_dt.isoformat()
     if op == "request":
         return reward_engine.request_reward(rewards, profile_id, target)
     elif op == "save_profile":
@@ -4163,55 +4210,54 @@ def _dashboard_apply(rewards, op, data, actor):
             raise reward_engine.RewardError("invalid_subject", "Choose a pet for this care chore.")
         if subject_id and ("subject_profile_id" in data or "care_type" in data):
             subject = profiles.get(subject_id)
-            if not subject or subject["role"] != "pet" or not subject.get("enabled", True):
+            if not subject or subject["role"] != "pet" or (not subject.get("enabled", True)
+                                                          and subject_id != previous.get("subject_profile_id")):
                 raise reward_engine.RewardError("invalid_subject", "Choose an active pet profile.")
-        chore = chores.setdefault(target or "fh_chore_" + secrets.token_hex(8), {"history": [], "open": True, "occurrence": 0})
+        chore = previous or {"history": []}
+        dashboard_claims.configure(chore, data, profiles, now_dt)
         chore.update(title=title, coins=data["coins"], expectation=data["expectation"].strip(), icon=data["icon"])
         if "subject_profile_id" in data or "care_type" in data:
             chore.update(subject_profile_id=subject_id, care_type=care_type)
-    elif op in ("submit", "reopen", "return_chore"):
+        chores[target or "fh_chore_" + secrets.token_hex(8)] = chore
+    elif op in ("submit", "manual_award", "reopen", "return_chore"):
         chore = chores.get(target)
-        if (not chore or (op == "submit") != chore["open"]
-                or data["occurrence"] != chore.get("occurrence", 0)):
+        if not chore:
             raise reward_engine.RewardError("chore_changed", "This chore has already changed.")
-        activity_id = f'{target}:{data["occurrence"]}'
-        records = rewards.setdefault("dashboard_pet_care", {})
-        if op != "submit":
-            expected = "pending" if op == "return_chore" else "approved"
-            last = chore["history"][-1]
-            if last["status"] != expected:
+        current, _ = dashboard_claims.occurrence(chore, now_dt)
+        if data["occurrence"] != current:
+            raise reward_engine.RewardError("chore_changed", "This chore has already changed.")
+        if op in ("submit", "manual_award"):
+            manual = op == "manual_award"
+            ids = list(dict.fromkeys(data["profile_ids"])) if manual else [profile_id]
+            if chore["claim_mode"] == "repeatable" and "request_id" not in data:
+                raise reward_engine.RewardError("invalid_input", "Reload the dashboard to claim this chore.")
+            dashboard_claims.submit(rewards, chore, target, ids, now_dt, current, actor,
+                                    data.get("request_id"), manual=manual)
+        elif op == "reopen" and chore["recurrence"] == "manual" and any(
+            row["occurrence"] == current and row["status"] == "approved" for row in chore["history"]
+        ):
+            chore["revision"] += 1
+        elif op == "return_chore" and chore["claim_mode"] == "shared" and chore["recurrence"] == "manual":
+            claim = dashboard_claims.find_claim(chores, f"{target}:{current}")
+            if not claim or claim["status"] != "pending":
                 raise reward_engine.RewardError("chore_changed", "This completion has already changed.")
-            if op == "return_chore":
-                last["status"] = "declined"
-                if activity_id in records and records[activity_id]["status"] == "pending":
-                    records[activity_id]["status"] = "declined"
-            chore.update(open=True, occurrence=chore.get("occurrence", 0) + 1)
+            dashboard_claims.review(rewards, claim, "reject", actor, now)
+            chore["revision"] += 1
         else:
-            chore["open"] = False
-            chore["history"].append({"profile_id": profile_id, "at": now, "status": "pending",
-                                      "title": chore["title"], "coins": chore["coins"]})
-            chore["history"] = chore["history"][-100:]
-            pet_id = chore.get("subject_profile_id")
-            if pet_id and chore.get("care_type") and profiles.get(pet_id, {}).get("enabled", False):
-                records.setdefault(activity_id, {
-                    "pet_id": pet_id, "chore_id": target, "completion_id": activity_id,
-                    "care_type": chore["care_type"], "at": now, "profile_id": profile_id,
-                    "name": profile["name"], "status": "pending",
-                })
+            raise reward_engine.RewardError("chore_changed", "This chore has already changed.")
+    elif op == "review_claims":
+        if data["decision"] != "approve" and len(data["claim_ids"]) != 1:
+            raise reward_engine.RewardError("invalid_input", "Choose one claim to review.")
+        for claim_id in dict.fromkeys(data["claim_ids"]):
+            claim = dashboard_claims.find_claim(chores, claim_id)
+            if claim:
+                dashboard_claims.review(rewards, claim, data["decision"], actor, now, data["reason"])
     elif op == "approve_chores":
+        # Older dashboard clients address the original shared/manual claim by occurrence.
         for selection in data["occurrences"]:
-            chore = chores.get(selection["item_id"])
-            if not chore or chore["open"] or selection["occurrence"] != chore.get("occurrence", 0):
-                continue
-            row = chore["history"][-1]
-            if row["status"] != "pending":
-                continue
-            reward_engine.add_stars(rewards, row["profile_id"], row["coins"], reason=row["title"],
-                                    source=reward_engine.LEDGER_SOURCE_CHORE_APPROVED)
-            row.update(status="approved", approved_by=actor, approved_at=now)
-            activity = rewards.get("dashboard_pet_care", {}).get(f'{selection["item_id"]}:{selection["occurrence"]}')
-            if activity and activity["status"] == "pending":
-                activity["status"] = "approved"
+            claim = dashboard_claims.find_claim(chores, f'{selection["item_id"]}:{selection["occurrence"]}')
+            if claim:
+                dashboard_claims.review(rewards, claim, "approve", actor, now)
     elif op == "review_reward":
         reward_engine.review_reward_request(rewards, target, data["decision"], actor)
     elif op == "save_reward" and not target:
@@ -4258,24 +4304,26 @@ async def ws_dashboard_tasks_act(hass, connection, msg):
     rewards = entry["rewards"]["dashboard_tasks"]
     user = connection.user
     profile_id = data.get("profile_id")
-    if op in ("request", "submit"):
-        allowed = _dashboard_can_select(connection, rewards, profile_id) and _dashboard_profiles(rewards)[profile_id]["role"] == "child"
-    else:
-        allowed = bool(user and user.is_admin)
-    if not allowed:
-        connection.send_error(msg["id"], "forbidden", "This account cannot perform this Family Tasks action.")
-        return
-    if op == "set_kiosk" and data["user_id"]:
+    if op == "set_kiosk" and user and user.is_admin and data["user_id"]:
         kiosk = await hass.auth.async_get_user(data["user_id"])
         if not _dashboard_kiosk_eligible(kiosk):
             connection.send_error(msg["id"], "invalid_kiosk", "Choose an active, non-admin Home Assistant user.")
             return
-    try:
-        request = _dashboard_apply(rewards, op, data, user.id)
-    except reward_engine.RewardError as err:
-        connection.send_error(msg["id"], err.code, str(err))
-        return
-    await _save_rewards(hass, entry)
+    lock = entry.setdefault("dashboard_tasks_lock", asyncio.Lock())
+    async with lock:
+        if op in ("request", "submit"):
+            allowed = _dashboard_can_select(connection, rewards, profile_id) and _dashboard_profiles(rewards)[profile_id]["role"] == "child"
+        else:
+            allowed = bool(user and user.is_admin)
+        if not allowed:
+            connection.send_error(msg["id"], "forbidden", "This account cannot perform this Family Tasks action.")
+            return
+        try:
+            request = _dashboard_apply(rewards, op, data, user.id)
+        except reward_engine.RewardError as err:
+            connection.send_error(msg["id"], err.code, str(err))
+            return
+        await _save_rewards(hass, entry)
     if request:
         hass.bus.async_fire("family_hub_reward_requested", {
             "request_id": request["id"], "profile_id": request["user_id"],
