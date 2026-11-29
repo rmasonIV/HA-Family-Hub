@@ -11,9 +11,10 @@ class Connection:
     def __init__(self, user_id, *, admin=False):
         self.user = SimpleNamespace(id=user_id, is_admin=admin)
         self.error = None
+        self.result = None
 
-    def send_result(self, _message_id, _result):
-        pass
+    def send_result(self, _message_id, result):
+        self.result = result
 
     def send_error(self, _message_id, code, _message):
         self.error = code
@@ -41,11 +42,37 @@ async def check_dashboard_tasks():
         })
         assert connection.error == expected_error, (operation, connection.error, expected_error)
 
+    def account(user_id, *, active=True, admin=False, system=False):
+        return SimpleNamespace(id=user_id, name=user_id, is_active=active,
+                               is_admin=admin, system_generated=system)
+
+    accounts = {user.id: user for user in (
+        account("kiosk"), account("administrator", admin=True),
+        account("inactive", active=False), account("system", system=True),
+    )}
+    hass.auth.async_get_users = AsyncMock(return_value=list(accounts.values()))
+    hass.auth.async_get_user = AsyncMock(side_effect=accounts.get)
+    await api.ws_dashboard_kiosk_users.__wrapped__(hass, admin, {"id": 1})
+    assert admin.result == {"users": [{"id": "kiosk", "name": "kiosk"}]}
+    await api.ws_dashboard_kiosk_users.__wrapped__(hass, kiosk, {"id": 1})
+    assert kiosk.error == "forbidden" and kiosk.result is None
+
     with patch.object(api, "_entry_data_or_error", return_value={"rewards": stored}), patch.object(api, "_save_rewards", saved):
         for name, color in [("Alex", "#9acdf5"), ("Sam", "#efadd0")]:
             await act(admin, "save_profile", name=name, role="child", avatar="girl", color=color, enabled=True,
                       ha_user_id=name.lower())
         alex, sam = rewards["dashboard_profiles"]
+        for user_id in ("administrator", "inactive", "system", "missing"):
+            await act(admin, "set_kiosk", "invalid_kiosk", user_id=user_id)
+        await act(admin, "set_kiosk", user_id="kiosk")
+        accounts["kiosk"].is_active = False
+        await api.ws_dashboard_kiosk_users.__wrapped__(hass, admin, {"id": 1})
+        assert admin.result == {"users": []}
+        assert rewards["dashboard_kiosk_user"] == "kiosk"
+        await act(admin, "set_kiosk", "invalid_kiosk", user_id="kiosk")
+        await act(admin, "set_kiosk", user_id=None)
+        assert rewards["dashboard_kiosk_user"] is None
+        accounts["kiosk"].is_active = True
         await act(admin, "set_kiosk", user_id="kiosk")
         pet = dict(name="Scout", role="pet", avatar="pet", color="#deb78a", enabled=True)
         await act(admin, "save_profile", **pet)

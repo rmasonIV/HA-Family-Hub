@@ -490,6 +490,7 @@ small,.muted{color:#627083}.notice{padding:10px 14px;background:#e6f3ff;border-r
 .lunch-dates button,.lunch-widget button,#school-lunch-menu button{min-height:44px;min-width:44px}
 .lunch-dates [aria-pressed="true"]{box-shadow:inset 0 0 0 2px var(--primary-color,#3675ad)}
 .action-grid{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;padding:8px;border-top:1px solid #dce2e9}
+#quick-controls{align-items:stretch}
 .quick-control{display:flex;align-items:center;gap:8px;min-width:0;max-width:min(100%,24rem);min-height:62px;padding:8px;border:1px solid #cbd5e1;border-radius:9px;background:#f4f7fb;text-align:left;color:inherit}
 .quick-control[aria-pressed="true"]{background:#fff1bf}
 .quick-control small,.device strong{display:block}
@@ -1265,6 +1266,7 @@ function mountProfiles(root, host) {
   let tab = 'chores';
   let historyFilters = {type:'', from:'', through:''};
   let users = [];
+  let kioskUsers;
   let todos = [];
 
   toggle.onclick = () => {
@@ -1293,6 +1295,8 @@ function mountProfiles(root, host) {
       loaded = false;
       state = undefined;
       pending = undefined;
+      users = [];
+      kioskUsers = undefined;
       previews.replaceChildren();
       if (dialog.open) dialog.close();
       buttons.textContent = 'Loading profiles…';
@@ -1362,6 +1366,11 @@ function mountProfiles(root, host) {
   const titleInput = value => input('title','Name',value,'text','maxlength="240" required');
 
   function parentView() {
+    const kioskOptions = [['','None'], ...(kioskUsers ?? []).map(user => [user.id,user.name])];
+    const savedKiosk = state.kiosk_user || '';
+    const kioskMessage = !kioskUsers ? 'Could not load eligible shared display accounts.' :
+      !kioskUsers.length ? 'Add an active, non-admin Home Assistant user to use as the shared display account.' : '';
+    const staleKiosk = kioskUsers && savedKiosk && !kioskUsers.some(user => user.id === savedKiosk);
     const pendingChores = state.chores.filter(chore => !chore.open && chore.last.status === 'pending');
     const profileForm = (profile = {}) => {
       const pet = profile.role === 'pet';
@@ -1405,8 +1414,10 @@ function mountProfiles(root, host) {
         row(escapeText(chore.last.title),button('return','Return to chores',chore.id)))) : '<p>No chores waiting for approval.</p>'}
       ${list(pendingRewards.map(item => row(`${profileName(item.user_id)} · ${escapeText(item.title)} · ${money(item.cost_stars)}`,
         `<span>${item.status === 'pending' ? button('approve','Approve',item.id) + button('decline','Decline',item.id) : button('fulfill','Mark fulfilled',item.id)}</span>`)))}</details>
-      <details><summary>Profiles and kitchen touchscreen</summary>
-        ${fields('set_kiosk','',select('user_id','Non-admin kitchen account',userOptions(),state.kiosk_user || ''))}
+      <details><summary>Profiles and shared display</summary>
+        ${kioskMessage ? `<p class="muted">${kioskMessage}</p>` : ''}
+        ${staleKiosk ? '<p>The saved shared display account is no longer eligible. Choose another account or save None to clear it.</p>' : ''}
+        ${kioskUsers ? fields('set_kiosk','',select('user_id','Shared display account',kioskOptions,savedKiosk)) : ''}
         ${state.profiles.map(profile => `<details><summary>${escapeText(profile.name)}${profile.enabled ? '' : ' · Archived'}</summary>${profileForm(profile)}
           ${profile.role === 'child' ? fields('pause_requests',profile.id,
             input('until','Pause requests until',profile.paused_until ? localDate(profile.paused_until) : '', 'datetime-local'),'Save pause') +
@@ -1560,7 +1571,15 @@ function mountProfiles(root, host) {
       await refresh(true);
       if (!state) throw new Error('Could not load Family Tasks.');
       if (selected === 'settings' && state.parent) {
-        users = (await send({type:'family_hub/list_users'})).users;
+        const account = identity;
+        const [profileAccounts, displayAccounts] = await Promise.allSettled([
+          send({type:'family_hub/list_users'}),
+          send({type:'family_hub/dashboard_tasks/kiosk_users'})
+        ]);
+        if (stopped || account !== identity) return;
+        if (profileAccounts.status === 'rejected') throw new Error('Could not load profile-linking accounts.');
+        users = profileAccounts.value.users;
+        kioskUsers = displayAccounts.status === 'fulfilled' ? displayAccounts.value.users : undefined;
       } else {
         draw();
         await loadTodos(state.profiles.find(item => item.id === selected));

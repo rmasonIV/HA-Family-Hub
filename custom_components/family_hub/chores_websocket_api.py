@@ -4005,6 +4005,24 @@ async def ws_dashboard_tasks_state(hass, connection, msg):
         connection.send_result(msg["id"], _dashboard_state(connection, entry["rewards"]["dashboard_tasks"]))
 
 
+def _dashboard_kiosk_eligible(user):
+    return user is not None and user.is_active and not user.is_admin and not user.system_generated
+
+
+@websocket_api.websocket_command({vol.Required("type"): "family_hub/dashboard_tasks/kiosk_users"})
+@websocket_api.async_response
+async def ws_dashboard_kiosk_users(hass, connection, msg):
+    if not connection.user or not connection.user.is_admin:
+        connection.send_error(msg["id"], "forbidden", "Administrator access is required.")
+        return
+    users = [
+        {"id": user.id, "name": user.name or user.id}
+        for user in await hass.auth.async_get_users()
+        if _dashboard_kiosk_eligible(user)
+    ]
+    connection.send_result(msg["id"], {"users": sorted(users, key=lambda user: user["name"].casefold())})
+
+
 _DASHBOARD_TEXT = vol.All(str, vol.Length(max=240))
 _DASHBOARD_ID = vol.All(str, vol.Length(min=1, max=80))
 _DASHBOARD_COINS = vol.All(int, vol.Range(min=0, max=9999))
@@ -4249,7 +4267,7 @@ async def ws_dashboard_tasks_act(hass, connection, msg):
         return
     if op == "set_kiosk" and data["user_id"]:
         kiosk = await hass.auth.async_get_user(data["user_id"])
-        if not kiosk or kiosk.is_admin or not kiosk.is_active or kiosk.system_generated:
+        if not _dashboard_kiosk_eligible(kiosk):
             connection.send_error(msg["id"], "invalid_kiosk", "Choose an active, non-admin Home Assistant user.")
             return
     try:
@@ -4268,6 +4286,7 @@ async def ws_dashboard_tasks_act(hass, connection, msg):
 
 ALL_COMMANDS = (
     ws_dashboard_tasks_state,
+    ws_dashboard_kiosk_users,
     ws_dashboard_tasks_act,
     ws_list_chores,
     ws_chores_schedule,

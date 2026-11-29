@@ -132,6 +132,22 @@ test('Quick Actions stay compact and keep thermostat targets usable on touch dis
   assert.equal(await climate.isVisible(), true);
   assert.equal(await ribbon.locator('#quick-toggle').evaluate(button =>
     button.getRootNode().activeElement === button), true);
+
+  await page.setViewportSize({width:1366,height:768});
+  await page.locator('family-hub-live').evaluate(card => {
+    const id = 'switch.porch';
+    card.setConfig({...card.cardConfig,
+      actions:['light.living_room','climate.demo',id],
+      action_appearance:{[id]:{name:'TP-LINK Smart Plug for the Porch Hanging Lights and Outdoor Decoration'}}});
+  });
+  const tiles = await ribbon.locator('#quick-controls > .quick-control').all();
+  const boxes = await Promise.all(tiles.map(control => control.boundingBox()));
+  assert.equal(boxes.length, 3);
+  assert.ok(boxes[2].height > 62, 'the porch label wraps and needs a taller tile');
+  for (const box of boxes) {
+    assert.equal(box.y, boxes[2].y);
+    assert.equal(box.height, boxes[2].height);
+  }
 });
 
 test('Mealie recipe opens above the calendar and leaves the selected day in place', async t => {
@@ -544,4 +560,29 @@ test('pet care appears when reported and history filters preserve verification s
   await page.keyboard.press('Escape');
   await ribbon.getByRole('button',{name:'Scout',exact:true}).click();
   await profile.getByText(/Alex.*Verified/).first().waitFor();
+});
+
+test('shared display settings filter account choices without changing profile linking', async t => {
+  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const url = pathToFileURL(join(__dirname,'live.html'));
+  for (const empty of [false,true]) {
+    url.search = empty ? 'profiles&no-kiosk' : 'profiles';
+    await page.goto(url.href);
+    await page.getByRole('button',{name:'Simulate admin session'}).click();
+    await page.getByRole('button',{name:'Parent settings'}).click();
+    const profiles = page.locator('#profile-dialog');
+    await profiles.getByText('Profiles and shared display',{exact:true}).click();
+    const account = profiles.locator('select[name=user_id]');
+    assert.deepEqual(await account.locator('option').allTextContents(), empty ? ['None'] : ['None','Shared display']);
+    if (empty) {
+      assert.equal(await account.inputValue(), '');
+      await profiles.getByText(/saved shared display account is no longer eligible/).waitFor();
+      await profiles.getByText(/Add an active, non-admin Home Assistant user/).waitFor();
+    }
+    await profiles.getByText('Add profile',{exact:true}).click();
+    const profileLink = profiles.locator('select[name=ha_user_id]:visible');
+    assert.deepEqual(await profileLink.locator('option').allTextContents(), ['None','Demo administrator','Shared display']);
+  }
 });
