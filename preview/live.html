@@ -371,6 +371,7 @@
       // The demo also works in browsers that disable local storage for local files.
     }
     config.pinned_calendars = saved?.pinned_calendars ?? config.calendars.slice(0, 5);
+    config.calendar_legend_max = saved?.calendar_legend_max;
     config.calendars = saved?.calendars ?? config.calendars;
     config.show_legend = saved?.show_legend ?? true;
     config.calendar_colors = saved?.calendar_colors;
