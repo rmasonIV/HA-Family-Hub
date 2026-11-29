@@ -577,6 +577,8 @@ small,.muted{color:#627083}.notice{padding:10px 14px;background:#e6f3ff;border-r
 #recipe-browser input{min-height:44px;max-inline-size:100%;box-sizing:border-box;font:inherit}
 #recipe-browser ul{list-style:none;padding:0}
 #recipe-browser li button{text-align:start;overflow-wrap:anywhere}
+#pet-care-history{inline-size:min(36rem,calc(100% - 32px));height:min(32rem,75dvh);overflow:auto}
+#pet-care-history label{display:block}
 #recipe-details{inline-size:min(36rem,calc(100% - 32px));max-block-size:85dvh}
 #recipe-details li{margin-block:6px;white-space:pre-line;overflow-wrap:anywhere}
 .recipe-time{display:block;margin-block:4px}
@@ -1229,6 +1231,9 @@ function mountProfiles(root, host) {
   const names = {parent:'Adult', child:'Child', pet:'Pet', dad:'Dad', mom:'Mom', girl:'Girl', boy:'Boy'};
   const options = (items, selected) => items.map(([id, name]) =>
     `<option value="${escapeText(id)}" ${id === selected ? 'selected' : ''}>${escapeText(name)}</option>`).join('');
+  const careTypes = {feeding:'Feeding', water:'Fresh water', walking:'Walking', litter:'Litter box cleaning',
+    grooming:'Grooming', medication:'Medication', other:'Other'};
+  const careStatus = {pending:'Reported · pending verification', approved:'Verified', declined:'Rejected', voided:'Voided'};
   const petSpecies = {dog:'Dog', cat:'Cat', other:'Other'};
   const petIcons = {dog:'mdi:dog', cat:'mdi:cat', paw:'mdi:paw', other:'mdi:paw'};
   const petAvatars = [['pet','Match pet type'], ['dog','Dog'], ['cat','Cat'], ['paw','Paw']];
@@ -1253,6 +1258,7 @@ function mountProfiles(root, host) {
   const send = message => host.hass.callWS(message);
   let state, selected, identity, pending, loaded = false, stopped = false, busy = false;
   let tab = 'chores';
+  let historyFilters = {type:'', from:'', through:''};
   let users = [];
   let todos = [];
 
@@ -1368,10 +1374,23 @@ function mountProfiles(root, host) {
         input('icon','Custom icon (optional)',profile.icon || '','text','placeholder="mdi:paw" pattern="mdi:[a-z0-9-]{1,64}"') +
         `<label><input name="enabled" type="checkbox" ${profile.enabled !== false ? 'checked' : ''}> Active (clear to archive)</label>`);
     };
-    const choreForm = (chore = {}) => fields('save_chore',chore.id,
+    const choreForm = (chore = {}) => {
+      const pet = Boolean(chore.subject_profile_id);
+      const available = state.profiles.filter(profile => profile.role === 'pet' && profile.enabled)
+        .map(profile => [profile.id,profile.name]);
+      if (pet && !available.some(([id]) => id === chore.subject_profile_id)) {
+        available.push([chore.subject_profile_id,'Archived pet']);
+      }
+      return fields('save_chore',chore.id,
       titleInput(chore.title) + coinsInput(chore.coins) +
       input('icon','Home Assistant icon',chore.icon || 'mdi:checkbox-marked-outline','text','pattern="mdi:[a-z0-9-]+" required') +
-      `<label>Expectation<textarea name="expectation" maxlength="240">${escapeText(chore.expectation || '')}</textarea></label>`);
+      `<label>Expectation<textarea name="expectation" maxlength="240">${escapeText(chore.expectation || '')}</textarea></label>` +
+      select('category','Category',[['general','Household'],['pet','Pet Care']],pet ? 'pet' : 'general') +
+      `<div data-care-fields ${pet ? '' : 'hidden'}>
+        ${select('subject_profile_id','Pet',[['','Select a pet'],...available],chore.subject_profile_id)}
+        ${select('care_type','Care activity',Object.entries(careTypes),chore.care_type || 'other')}
+      </div>`);
+    };
     const rewardForm = (item = {}) => fields('save_reward',item.id,titleInput(item.title) + coinsInput(item.cost_stars));
     const pendingRewards = state.requests.filter(request => ['pending','approved'].includes(request.status));
     const profileName = id => escapeText(state.profiles.find(profile => profile.id === id)?.name || id);
@@ -1405,16 +1424,75 @@ function mountProfiles(root, host) {
     return new Date(+date - date.getTimezoneOffset() * 60000).toISOString().slice(0,16);
   }
 
+  const careDay = new Intl.DateTimeFormat('en-CA', {
+    year:'numeric', month:'2-digit', day:'2-digit', timeZone:host.hass?.config?.time_zone || undefined
+  });
+  const careDate = timestamp => {
+    const parts = Object.fromEntries(careDay.formatToParts(new Date(timestamp)).map(({type,value}) => [type,value]));
+    return [parts.year,parts.month,parts.day].join('-');
+  };
+  const careLabel = activity => `<strong>${careTypes[activity.care_type]}</strong>
+    <p>${escapeText(activity.name)} · ${time(activity.at)} · ${careStatus[activity.status]}</p>`;
+
+  function careForm(pet, activity) {
+    const people = state.profiles.filter(profile => profile.role === 'parent' && profile.enabled ||
+      activity && profile.role !== 'pet' && (profile.enabled || profile.id === activity.profile_id));
+    if (!people.length) return '<p>Add an active adult profile to log care.</p>';
+    const id = activity?.id || 'manual_' + [...crypto.getRandomValues(new Uint8Array(16))]
+      .map(byte => byte.toString(16).padStart(2,'0')).join('');
+    return fields(activity ? 'correct_pet_care' : 'save_pet_care', id,
+      `<input type="hidden" name="pet_id" value="${escapeText(pet.id)}">` +
+      select('profile_id','Care provided by',people.map(profile => [profile.id,profile.name]),activity?.profile_id) +
+      select('care_type','Care activity',Object.entries(careTypes),activity?.care_type || 'feeding') +
+      input('at','Completion time (this device’s time zone)',activity ? localDate(Date.parse(activity.at)/1000) : '',
+        'datetime-local'), activity ? 'Save correction' : 'Record care');
+  }
+
+  function renderCareHistory() {
+    const history = body.querySelector('#pet-care-history');
+    if (!history) return;
+    const profile = state.profiles.find(item => item.id === selected);
+    const records = (state.pet_care?.[selected] || []).filter(activity => {
+      const day = careDate(activity.at);
+      return (!historyFilters.type || activity.care_type === historyFilters.type) &&
+        (!historyFilters.from || day >= historyFilters.from) &&
+        (!historyFilters.through || day <= historyFilters.through);
+    });
+    history.querySelector('.pet-care-results').innerHTML = records.length ? list(records.map(activity =>
+      row(careLabel(activity),state.parent && activity.status !== 'voided'
+        ? `<details><summary>Correct entry</summary>${careForm(profile,activity)}
+            ${button('void-care','Void care entry',activity.id)}</details>` : ''))) : '<p>No matching care activity.</p>';
+  }
+
   function petView(profile) {
     const species = Object.hasOwn(petSpecies, profile.species) ? petSpecies[profile.species] : petSpecies.other;
+    const activities = state.pet_care?.[profile.id] || [];
+    const current = activities.filter(activity => ['pending','approved'].includes(activity.status));
+    const latest = new Map();
+    for (const activity of current) {
+      if (!latest.has(activity.care_type)) latest.set(activity.care_type,activity);
+    }
     return `<section aria-label="Pet care">
       <p class="muted">${species} profile</p>
-      <h4>Care summary</h4><p>No care has been recorded.</p>
-      <h4>Recent activity</h4><p>No recent pet care activity.</p>
+      <h4>Care summary</h4>${latest.size ? list([...latest.values()].map(activity => row(careLabel(activity)))) : '<p>No care has been recorded.</p>'}
+      <h4>Recent activity</h4>${activities.length ? list(activities.slice(0,5).map(activity => row(careLabel(activity)))) : '<p>No recent pet care activity.</p>'}
+      ${button('care-history','View activity history')}
+      ${state.parent ? `<details><summary>Log care</summary>${careForm(profile)}</details>` : ''}
+      <dialog id="pet-care-history" aria-labelledby="pet-care-history-title">
+        <h4 id="pet-care-history-title">Care activity history</h4>
+        <p>Filter dates use Home Assistant’s time zone.</p>
+        ${select('type','Filter by activity',[['','All activities'],...Object.entries(careTypes)],historyFilters.type)}
+        ${input('from','From date',historyFilters.from,'date')}
+        ${input('through','Through date',historyFilters.through,'date')}
+        <p class="pet-care-notice" role="status"></p>
+        <div class="pet-care-results"></div>
+        ${button('close-care-history','Close history')}
+      </dialog>
     </section>`;
   }
 
   function draw() {
+    const restoreHistory = body.querySelector('#pet-care-history')?.open;
     const profile = state?.profiles.find(item => item.id === selected && item.enabled);
     label.textContent = selected === 'settings' ? 'Parent settings' : profile?.name || 'Family Tasks';
     if (selected === 'settings') {
@@ -1427,6 +1505,11 @@ function mountProfiles(root, host) {
       `<h4>To-do</h4>${profile.todo_entity ? fields('add_todo','',input('summary','New item','','text','maxlength="240" required'),'Add item') + list(todos.map(item => row(
         `<label><input type="checkbox" data-todo="${escapeText(item.uid)}" ${item.status === 'completed' ? 'checked' : ''}> ${escapeText(item.summary)}</label>`))) : '<p>No Home Assistant to-do list is linked.</p>'}` : profile?.role === 'pet' ? petView(profile) : '';
     body.innerHTML = switcher + taskView;
+    const history = body.querySelector('#pet-care-history');
+    if (restoreHistory && history) {
+      renderCareHistory();
+      history.showModal();
+    }
   }
 
   async function loadTodos(profile) {
@@ -1440,10 +1523,12 @@ function mountProfiles(root, host) {
   async function run(task) {
     if (busy) return;
     busy = true;
+    const historyNotice = body.querySelector('#pet-care-history[open] .pet-care-notice');
     notice.textContent = '';
+    if (historyNotice) historyNotice.textContent = '';
     dialog.setAttribute('aria-busy','true');
     try { await task(); }
-    catch (error) { notice.textContent = error.message || 'The change could not be saved.'; }
+    catch (error) { (historyNotice || notice).textContent = error.message || 'The change could not be saved.'; }
     finally { busy = false; dialog.removeAttribute('aria-busy'); }
   }
 
@@ -1463,6 +1548,8 @@ function mountProfiles(root, host) {
   async function useButton(target) {
     const {action,key} = target.dataset;
     if (action === 'profile' || action === 'settings') {
+      body.querySelector('#pet-care-history[open]')?.close();
+      historyFilters = {type:'', from:'', through:''};
       selected = action === 'settings' ? 'settings' : key;
       tab = 'chores';
       todos = [];
@@ -1476,6 +1563,15 @@ function mountProfiles(root, host) {
         await loadTodos(state.profiles.find(item => item.id === selected));
       }
       draw();
+    } else if (action === 'care-history') {
+      renderCareHistory();
+      body.querySelector('#pet-care-history').showModal();
+    } else if (action === 'close-care-history') {
+      body.querySelector('#pet-care-history').close();
+    } else if (action === 'void-care') {
+      if (window.confirm('Void this care entry? The chore and its points will stay as recorded.')) {
+        await act('void_pet_care',{pet_id:selected,item_id:key});
+      }
     } else if (action === 'tab') {
       tab = key;
       draw();
@@ -1512,6 +1608,15 @@ function mountProfiles(root, host) {
       const pet = box.value === 'pet';
       box.form.querySelector('[data-pet-fields]').hidden = !pet;
       box.form.querySelector('[data-human-fields]').hidden = pet;
+      return;
+    }
+    if (box.name === 'category' && box.form?.dataset.operation === 'save_chore') {
+      box.form.querySelector('[data-care-fields]').hidden = box.value !== 'pet';
+      return;
+    }
+    if (box.closest('#pet-care-history') && !box.form && Object.hasOwn(historyFilters,box.name)) {
+      historyFilters[box.name] = box.value;
+      renderCareHistory();
       return;
     }
     if (!box.dataset.todo) return;
@@ -1560,6 +1665,18 @@ function mountProfiles(root, host) {
       }
       delete data.pet_avatar;
       for (const key of ['ha_user_id','todo_entity','icon']) if (!data[key]) delete data[key];
+    }
+    if (op === 'save_chore') {
+      if (data.category === 'pet' && !data.subject_profile_id) {
+        notice.textContent = 'Choose an active pet for this chore.';
+        return;
+      }
+      if (data.category !== 'pet') data.subject_profile_id = data.care_type = null;
+      delete data.category;
+    }
+    if (op === 'save_pet_care' || op === 'correct_pet_care') {
+      if (data.at) data.at = new Date(data.at).toISOString();
+      else delete data.at;
     }
     if (op === 'pause_requests') data.until = data.until ? Math.floor(new Date(data.until).getTime()/1000) : null;
     if (op === 'set_kiosk') data.user_id ||= null;

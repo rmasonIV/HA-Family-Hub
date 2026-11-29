@@ -68,7 +68,7 @@ async def check_dashboard_tasks():
         chore_id, = rewards["dashboard_chores"]
         chore_values = dict(item_id=chore_id, title="Dishes", coins=15, expectation="Empty rack", icon="mdi:dishwasher")
         await act(admin, "save_chore", "invalid_subject", subject_profile_id=alex, **chore_values)
-        await act(admin, "save_chore", subject_profile_id=cat, **chore_values)
+        await act(admin, "save_chore", subject_profile_id=cat, care_type="feeding", **chore_values)
         await act(admin, "save_chore", **chore_values)
         assert rewards["dashboard_chores"][chore_id]["subject_profile_id"] == cat
         assert "subject_profile_id" not in api._dashboard_state(Connection("alex"), rewards)["chores"][0]
@@ -86,11 +86,19 @@ async def check_dashboard_tasks():
 
         await act(stranger, "submit", "forbidden", profile_id=alex, item_id=chore_id, occurrence=0)
         await act(kiosk, "submit", profile_id=alex, item_id=chore_id, occurrence=0)
+        records = rewards["dashboard_pet_care"]
+        first_id = f"{chore_id}:0"
+        assert records[first_id]["status"] == "pending"
+        assert first_id == records[first_id]["completion_id"]
+        assert records[first_id]["profile_id"] == alex
+        assert api._dashboard_state(kiosk, rewards)["pet_care"][cat][0]["status"] == "pending"
+        assert not api._dashboard_state(stranger, rewards)["pet_care"]
         await act(kiosk, "submit", "chore_changed", profile_id=sam, item_id=chore_id, occurrence=0)
         await act(kiosk, "approve_chores", "forbidden", occurrences=[first_occurrence])
         await act(admin, "approve_chores", occurrences=[first_occurrence, first_occurrence])
         await act(admin, "approve_chores", occurrences=[first_occurrence])
         assert reward_engine.get_balance(rewards, alex) == 95
+        assert len(records) == 1 and records[first_id]["status"] == "approved"
         await act(admin, "reopen", item_id=chore_id, occurrence=0)
         await act(kiosk, "submit", "chore_changed", profile_id=alex, item_id=chore_id, occurrence=0)
         await act(kiosk, "submit", profile_id=sam, item_id=chore_id, occurrence=1)
@@ -101,6 +109,24 @@ async def check_dashboard_tasks():
         await act(admin, "return_chore", **second_occurrence)
         await act(kiosk, "submit", "chore_changed", profile_id=sam, **second_occurrence)
         assert rewards["dashboard_chores"][chore_id]["history"][-1]["status"] == "declined"
+        assert records[f"{chore_id}:1"]["status"] == "declined"
+        assert records[f"{chore_id}:1"]["profile_id"] == sam
+        assert records[first_id]["status"] == "approved"
+        await act(admin, "save_profile", name="Morgan", role="parent", avatar="dad", color="#9acdf5", enabled=True)
+        adult = next(reversed(rewards["dashboard_profiles"]))
+        manual_id = "manual_" + "a" * 32
+        care = dict(pet_id=dog, profile_id=adult, item_id=manual_id, care_type="walking", at="2025-01-01T06:15:00-06:00")
+        await act(kiosk, "save_pet_care", "forbidden", **care)
+        await act(admin, "save_pet_care", "invalid_activity", **(care | {"at": "2025-01-01T06:15:00"}))
+        await act(admin, "save_pet_care", **care)
+        assert records[manual_id]["at"] == "2025-01-01T12:15:00+00:00"
+        assert reward_engine.get_balance(rewards, adult) == 0
+        await act(admin, "correct_pet_care", **(care | {"care_type": "grooming"}))
+        await act(admin, "save_pet_care", **care)
+        assert records[manual_id]["care_type"] == "grooming"
+        await act(admin, "void_pet_care", item_id=manual_id, pet_id=dog)
+        assert records[manual_id]["status"] == "voided"
+        assert len(records) == 3
         assert not stored["balances"] and not stored["ledger"] and not stored["catalog"]
 
         await act(admin, "pause_requests", profile_id=alex, until=4102444800)
@@ -131,6 +157,9 @@ async def check_dashboard_tasks():
         tasks = reloaded["dashboard_tasks"]
         assert tasks["dashboard_chores"][chore_id]["subject_profile_id"] == cat
         assert tasks["dashboard_profiles"][cat]["species"] == "cat"
+        assert tasks["dashboard_pet_care"][first_id]["status"] == "approved"
+        assert cat not in api._dashboard_state(kiosk, tasks)["pet_care"]
+        assert cat in api._dashboard_state(admin, tasks)["pet_care"]
         assert not api._dashboard_can_select(kiosk, tasks, cat)
         assert saved.await_count > 0
 

@@ -154,10 +154,10 @@
     ].map(profile => ({enabled:true,avatar:'dad',color:'#9acdf5',...profile})),
     chores:[
       {id:'dishes',title:'Unload the dishwasher',icon:'mdi:dishwasher',expectation:'Put the clean dishes away.',coins:20},
-      {id:'dog',title:'Feed the dog',icon:'mdi:dog',expectation:'Check the water bowl, too.',coins:10}
+      {id:'dog',title:'Feed the dog',icon:'mdi:dog',expectation:'Check the water bowl, too.',coins:10,subject_profile_id:'pet',care_type:'feeding'}
     ].map(chore => ({open:true,occurrence:0,...chore})),
     catalog:[{id:'game',title:'Extra game time',cost_stars:60}],
-    history:{alex:[],sam:[]}, requests:[]
+    history:{alex:[],sam:[]}, requests:[], pet_care:{}
   };
   const previewTodos = {
     'todo.mom':[{uid:'books',summary:'Pack the library books',status:'needs_action'}],
@@ -172,6 +172,22 @@
       const profile = familyTasks.profiles.find(item => item.id === profile_id);
       if (profile) Object.assign(profile,values);
       else familyTasks.profiles.push({id:crypto.randomUUID(),...values});
+    } else if (op === 'save_chore') {
+      const {item_id,...values} = data;
+      const chore = familyTasks.chores.find(item => item.id === item_id);
+      if (chore) Object.assign(chore,values);
+      else familyTasks.chores.push({id:crypto.randomUUID(),open:true,occurrence:0,...values});
+    } else if (['save_pet_care','correct_pet_care','void_pet_care'].includes(op)) {
+      const rows = familyTasks.pet_care[data.pet_id] ||= [];
+      const activity = rows.find(item => item.id === data.item_id);
+      if (op === 'void_pet_care') activity.status = 'voided';
+      else {
+        const person = familyTasks.profiles.find(item => item.id === data.profile_id);
+        const values = {name:person.name, profile_id:person.id, care_type:data.care_type,
+          at:data.at || activity?.at || new Date().toISOString()};
+        if (op === 'correct_pet_care') Object.assign(activity,values);
+        if (op === 'save_pet_care' && !activity) rows.unshift({id:data.item_id,...values,status:'approved'});
+      }
     } else if (op === 'submit') {
       const chore = familyTasks.chores.find(item => item.id === data.item_id);
       if (!chore.open || chore.occurrence !== data.occurrence) throw new Error('This chore has already changed.');
@@ -180,16 +196,27 @@
       chore.last = {profile_id:profile.id,name:profile.name,at:new Date().toISOString(),
         title:chore.title,coins:chore.coins,status:'pending'};
       familyTasks.history[profile.id].unshift(chore.last);
+      if (chore.subject_profile_id && chore.care_type) {
+        const records = familyTasks.pet_care[chore.subject_profile_id] ||= [];
+        records.unshift({id:`${chore.id}:${chore.occurrence}`, profile_id:profile.id,
+          name:profile.name, at:chore.last.at, status:'pending', care_type:chore.care_type});
+      }
     } else if (op === 'approve_chores') {
       for (const {item_id,occurrence} of data.occurrences) {
         const chore = familyTasks.chores.find(item => item.id === item_id);
         if (chore.occurrence !== occurrence || chore.last?.status !== 'pending') continue;
         chore.last.status = 'approved';
+        const activity = Object.values(familyTasks.pet_care).flat().find(row => row.id === `${chore.id}:${occurrence}`);
+        if (activity?.status === 'pending') activity.status = 'approved';
         familyTasks.profiles.find(item => item.id === chore.last.profile_id).coins += chore.last.coins;
       }
     } else if (op === 'reopen' || op === 'return_chore') {
       const chore = familyTasks.chores.find(item => item.id === data.item_id);
-      if (op === 'return_chore') chore.last.status = 'declined';
+      if (op === 'return_chore') {
+        chore.last.status = 'declined';
+        const activity = Object.values(familyTasks.pet_care).flat().find(row => row.id === `${chore.id}:${chore.occurrence}`);
+        if (activity?.status === 'pending') activity.status = 'declined';
+      }
       chore.open = true;
       chore.occurrence++;
     } else if (op === 'request') {
@@ -210,6 +237,7 @@
     }
     const result = structuredClone(familyTasks);
     result.parent = previewAdmin;
+    for (const rows of Object.values(result.pet_care)) rows.sort((a,b) => b.at.localeCompare(a.at));
     result.profiles = result.profiles.filter(profile => previewAdmin || profile.role !== 'parent');
     return result;
   }
