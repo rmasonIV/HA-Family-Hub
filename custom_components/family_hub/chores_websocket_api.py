@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import logging
+import re
 import secrets
 import time
 from datetime import datetime, timedelta, timezone
@@ -3966,6 +3967,7 @@ def _dashboard_state(connection, rewards):
             card = {field: value for field, value in chore.items() if field != "history"}
             if not admin and card.get("subject_profile_id") not in visible:
                 card.pop("subject_profile_id", None)
+                card.pop("care_type", None)
             chores.append(card | {"id": chore_id, "last": last})
             for entry in recent:
                 if entry["profile_id"] in history:
@@ -3980,6 +3982,16 @@ def _dashboard_state(connection, rewards):
     result = {"profiles": cards, "chores": chores, "history": history,
               "catalog": [row for row in catalog if admin or not row.get("paused")],
               "requests": requests, "parent": admin}
+    pet_care = {}
+    for activity_id, activity in rewards.get("dashboard_pet_care", {}).items():
+        pet_id = activity["pet_id"]
+        if admin or pet_id in visible:
+            card = {field: activity[field] for field in ("at", "care_type", "name", "status")}
+            if admin:
+                card["profile_id"] = activity["profile_id"]
+            pet_care.setdefault(pet_id, []).append(card | {"id": activity_id})
+    result["pet_care"] = {pet_id: sorted(rows, key=lambda row: row["at"], reverse=True)
+                          for pet_id, rows in pet_care.items()}
     if admin:
         result["kiosk_user"] = rewards.get("dashboard_kiosk_user")
     return result
@@ -3998,6 +4010,7 @@ _DASHBOARD_ID = vol.All(str, vol.Length(min=1, max=80))
 _DASHBOARD_COINS = vol.All(int, vol.Range(min=0, max=9999))
 _PET_SPECIES = ("dog", "cat", "other")
 _PET_AVATARS = ("pet", "dog", "cat", "paw")
+_PET_CARE_TYPES = ("feeding", "water", "walking", "litter", "grooming", "medication", "other")
 _DASHBOARD_OPS = {
     "submit": {vol.Required("profile_id"): _DASHBOARD_ID, vol.Required("item_id"): _DASHBOARD_ID,
                vol.Required("occurrence"): vol.All(int, vol.Range(min=0))},
@@ -4012,7 +4025,15 @@ _DASHBOARD_OPS = {
     "save_chore": {vol.Optional("item_id"): _DASHBOARD_ID, vol.Required("title"): _DASHBOARD_TEXT,
                    vol.Required("coins"): _DASHBOARD_COINS, vol.Required("expectation"): _DASHBOARD_TEXT,
                    vol.Optional("subject_profile_id"): vol.Any(None, _DASHBOARD_ID),
+                   vol.Optional("care_type"): vol.Any(None, vol.In(_PET_CARE_TYPES)),
                    vol.Required("icon"): vol.Match(r"^mdi:[a-z0-9-]{1,64}$")},
+    "save_pet_care": {vol.Required("pet_id"): _DASHBOARD_ID, vol.Required("profile_id"): _DASHBOARD_ID,
+                      vol.Required("item_id"): _DASHBOARD_ID, vol.Required("care_type"): vol.In(_PET_CARE_TYPES),
+                      vol.Optional("at"): _DASHBOARD_TEXT},
+    "correct_pet_care": {vol.Required("pet_id"): _DASHBOARD_ID, vol.Required("profile_id"): _DASHBOARD_ID,
+                         vol.Required("item_id"): _DASHBOARD_ID, vol.Required("care_type"): vol.In(_PET_CARE_TYPES),
+                         vol.Optional("at"): _DASHBOARD_TEXT},
+    "void_pet_care": {vol.Required("pet_id"): _DASHBOARD_ID, vol.Required("item_id"): _DASHBOARD_ID},
     "save_reward": {vol.Optional("item_id"): _DASHBOARD_ID, vol.Required("title"): _DASHBOARD_TEXT,
                     vol.Required("coins"): _DASHBOARD_COINS},
     "pause_reward": {vol.Required("item_id"): _DASHBOARD_ID, vol.Required("paused"): bool},
@@ -4031,6 +4052,48 @@ _DASHBOARD_OPS = {
                      vol.Optional("ha_user_id"): _DASHBOARD_ID, vol.Optional("todo_entity"): vol.Match(r"^todo\.[a-z0-9_]+$")},
     "set_kiosk": {vol.Required("user_id"): vol.Any(_DASHBOARD_ID, None)},
 }
+
+
+def _dashboard_pet_care(rewards, op, data, actor, now):
+    profiles = _dashboard_profiles(rewards)
+    pet_id, activity_id = data["pet_id"], data["item_id"]
+    records = rewards.setdefault("dashboard_pet_care", {})
+    record = records.get(activity_id)
+    if record and record["pet_id"] != pet_id:
+        raise reward_engine.RewardError("invalid_activity", "Choose an activity for this pet.")
+    if op == "void_pet_care":
+        if not record:
+            raise reward_engine.RewardError("invalid_activity", "Choose an existing activity.")
+        record.update(status="voided", corrected_at=now, corrected_by=actor)
+        return
+
+    if op == "save_pet_care" and record:
+        return
+    if op == "correct_pet_care" and not record:
+        raise reward_engine.RewardError("invalid_activity", "Choose an existing activity.")
+    pet = profiles.get(pet_id)
+    profile = profiles.get(data["profile_id"])
+    if not pet or pet["role"] != "pet" or (not record and not pet.get("enabled", True)):
+        raise reward_engine.RewardError("invalid_subject", "Choose an active pet profile.")
+    if not profile or profile["role"] not in ("parent", "child"):
+        raise reward_engine.RewardError("invalid_profile", "Choose the person who provided care.")
+    if not record and (profile["role"] != "parent" or not profile.get("enabled", True)
+                       or not re.fullmatch(r"manual_[0-9a-f]{32}", activity_id)):
+        raise reward_engine.RewardError("invalid_activity", "Choose an active adult profile for a new entry.")
+    at = data.get("at") or (record or {}).get("at") or now
+    try:
+        parsed = dt_util.parse_datetime(at)
+    except ValueError:
+        parsed = None
+    if not parsed or parsed.utcoffset() is None or parsed > dt_util.parse_datetime(now):
+        raise reward_engine.RewardError("invalid_activity", "Enter a valid completion time in the past.")
+    values = {"profile_id": data["profile_id"], "name": profile["name"], "care_type": data["care_type"],
+              "at": dt_util.as_utc(parsed).isoformat()}
+    if record:
+        record.update(values, corrected_at=now, corrected_by=actor)
+    else:
+        records[activity_id] = values | {"pet_id": pet_id, "chore_id": None, "completion_id": None,
+                                         "status": "approved", "recorded_by": actor}
 
 
 def _dashboard_apply(rewards, op, data, actor):
@@ -4065,25 +4128,36 @@ def _dashboard_apply(rewards, op, data, actor):
         profiles[profile_id or "fh_profile_" + secrets.token_hex(8)] = values
     elif op == "set_kiosk":
         rewards["dashboard_kiosk_user"] = data["user_id"]
+    elif op in ("save_pet_care", "correct_pet_care", "void_pet_care"):
+        _dashboard_pet_care(rewards, op, data, actor, now)
     elif op == "save_chore":
         title = data["title"].strip()
         if not title or (target and target not in chores):
             raise reward_engine.RewardError("invalid_chore", "Enter a name for an existing or new chore.")
         if not target and len(chores) >= 100:
             raise reward_engine.RewardError("chore_limit", "The dashboard supports up to 100 shared chores.")
-        if "subject_profile_id" in data and data["subject_profile_id"] is not None:
-            subject = profiles.get(data["subject_profile_id"])
+        previous = chores.get(target, {})
+        subject_id = data.get("subject_profile_id", previous.get("subject_profile_id"))
+        care_type = data.get("care_type", previous.get("care_type"))
+        if "subject_profile_id" in data and subject_id is None:
+            care_type = None
+        if care_type and not subject_id:
+            raise reward_engine.RewardError("invalid_subject", "Choose a pet for this care chore.")
+        if subject_id and ("subject_profile_id" in data or "care_type" in data):
+            subject = profiles.get(subject_id)
             if not subject or subject["role"] != "pet" or not subject.get("enabled", True):
                 raise reward_engine.RewardError("invalid_subject", "Choose an active pet profile.")
         chore = chores.setdefault(target or "fh_chore_" + secrets.token_hex(8), {"history": [], "open": True, "occurrence": 0})
         chore.update(title=title, coins=data["coins"], expectation=data["expectation"].strip(), icon=data["icon"])
-        if "subject_profile_id" in data:
-            chore["subject_profile_id"] = data["subject_profile_id"]
+        if "subject_profile_id" in data or "care_type" in data:
+            chore.update(subject_profile_id=subject_id, care_type=care_type)
     elif op in ("submit", "reopen", "return_chore"):
         chore = chores.get(target)
         if (not chore or (op == "submit") != chore["open"]
                 or data["occurrence"] != chore.get("occurrence", 0)):
             raise reward_engine.RewardError("chore_changed", "This chore has already changed.")
+        activity_id = f'{target}:{data["occurrence"]}'
+        records = rewards.setdefault("dashboard_pet_care", {})
         if op != "submit":
             expected = "pending" if op == "return_chore" else "approved"
             last = chore["history"][-1]
@@ -4091,12 +4165,21 @@ def _dashboard_apply(rewards, op, data, actor):
                 raise reward_engine.RewardError("chore_changed", "This completion has already changed.")
             if op == "return_chore":
                 last["status"] = "declined"
+                if activity_id in records and records[activity_id]["status"] == "pending":
+                    records[activity_id]["status"] = "declined"
             chore.update(open=True, occurrence=chore.get("occurrence", 0) + 1)
         else:
             chore["open"] = False
             chore["history"].append({"profile_id": profile_id, "at": now, "status": "pending",
                                       "title": chore["title"], "coins": chore["coins"]})
             chore["history"] = chore["history"][-100:]
+            pet_id = chore.get("subject_profile_id")
+            if pet_id and chore.get("care_type") and profiles.get(pet_id, {}).get("enabled", False):
+                records.setdefault(activity_id, {
+                    "pet_id": pet_id, "chore_id": target, "completion_id": activity_id,
+                    "care_type": chore["care_type"], "at": now, "profile_id": profile_id,
+                    "name": profile["name"], "status": "pending",
+                })
     elif op == "approve_chores":
         for selection in data["occurrences"]:
             chore = chores.get(selection["item_id"])
@@ -4108,6 +4191,9 @@ def _dashboard_apply(rewards, op, data, actor):
             reward_engine.add_stars(rewards, row["profile_id"], row["coins"], reason=row["title"],
                                     source=reward_engine.LEDGER_SOURCE_CHORE_APPROVED)
             row.update(status="approved", approved_by=actor, approved_at=now)
+            activity = rewards.get("dashboard_pet_care", {}).get(f'{selection["item_id"]}:{selection["occurrence"]}')
+            if activity and activity["status"] == "pending":
+                activity["status"] = "approved"
     elif op == "review_reward":
         reward_engine.review_reward_request(rewards, target, data["decision"], actor)
     elif op == "save_reward" and not target:

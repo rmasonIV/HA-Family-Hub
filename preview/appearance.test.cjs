@@ -493,3 +493,37 @@ test('Kitchen reports empty plans and missing Mealie, and is opt-in with Month a
   assert.equal(await page.locator('#kitchen-view').isVisible(),false);
   assert.equal(await page.locator('#month-view').getAttribute('aria-pressed'),'true');
 });
+
+test('pet care appears when reported and history filters preserve verification status', async t => {
+  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:390,height:844},timezoneId:'America/Chicago'});
+  await page.route(/^https?:/, route => route.abort());
+  await page.goto(pathToFileURL(join(__dirname,'live.html')).href+'?profiles');
+  const ribbon = page.locator('#profile-buttons');
+  const profile = page.locator('#profile-dialog');
+  await ribbon.getByRole('button',{name:/^Alex/}).click();
+  await profile.getByRole('listitem').filter({hasText:'Feed the dog'}).getByRole('button',{name:'Mark done'}).click();
+  await profile.getByText('Saved.',{exact:true}).waitFor();
+  await profile.getByRole('button',{name:'Scout',exact:true}).click();
+  await profile.getByText(/Alex.*pending verification/).first().waitFor();
+  assert.equal(await profile.getByText('Log care',{exact:true}).count(),0);
+  await profile.getByRole('button',{name:'View activity history'}).click();
+  const history = page.getByRole('dialog',{name:'Care activity history'});
+  await history.getByText(/Alex.*pending verification/).waitFor();
+  await history.getByLabel('Filter by activity').selectOption('walking');
+  await history.getByText('No matching care activity.').waitFor();
+  await history.getByLabel('Filter by activity').selectOption('feeding');
+  await history.getByText(/Alex.*pending verification/).waitFor();
+  await history.getByLabel('From date').fill('2099-01-01');
+  await history.getByText('No matching care activity.').waitFor();
+  await history.getByRole('button',{name:'Close history'}).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:'Simulate admin session'}).click();
+  await ribbon.getByRole('button',{name:'Parent settings'}).click();
+  await profile.getByRole('button',{name:'Approve selected chores'}).click();
+  await profile.getByText('Saved.',{exact:true}).waitFor();
+  await page.keyboard.press('Escape');
+  await ribbon.getByRole('button',{name:'Scout',exact:true}).click();
+  await profile.getByText(/Alex.*Verified/).first().waitFor();
+});

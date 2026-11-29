@@ -388,3 +388,24 @@ Open `preview/live.html` for a local demo with dark theme, the Kitchen view, Ton
 With Home Assistant Core 2026.11 installed in a test environment, run `python tests/check_briefing_package.py` to exercise the package with a temporary Local Calendar, synthetic AI responses, and a restart. Install the Babel version listed in the integration manifest, then run `python -B -m unittest discover -s tests -p check_briefing_locale.py` to check the managed briefing's locale formatting.
 
 Choose **Kitchen demo** to try the Kitchen view with a recipe, upcoming dinners, and school lunch. See the [Kitchen implementation and security notes](KITCHEN_V1.md).
+
+### Pet-linked chores and care history
+
+Open **Profiles → Parent settings → Shared chores**. Choose **Pet Care**,
+select an active pet and choose the care activity. Existing household chores
+stay as configured. If a chore already has a saved pet reference, open it
+and save a care type to start logging future completions. Older completions
+remain in ordinary chore history.
+
+A new completion appears immediately in the pet profile as reported. Parent
+approval verifies it and applies the existing coin rules. Returning a chore
+marks the care entry rejected. Reopening an approved repeat chore retains its
+verified entry. Archive a pet to preserve its history and remove it from
+selection. Reactivate the same profile to bring the history back to the ribbon.
+
+Use **View activity history** to filter by activity and dates in Home
+Assistant's time zone. A signed-in Home Assistant administrator can log care
+for an adult profile, correct the person, care type or completion time, or
+void an entry. Manual and corrected care entries do not award or reverse coins.
+When entering a time manually, use the time zone of the device running the
+dashboard.
