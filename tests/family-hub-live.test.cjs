@@ -974,3 +974,35 @@ test('integration calendars supply display order, names and colors while YAML ca
   card.setConfig({calendars:[]});
   assert.deepEqual(labels(), []);
 });
+
+test('Quick Action names and icons save per entity and appear in both ribbon states', t => {
+  const id = 'switch.porch';
+  const config = {actions:[id], action_appearance:{[id]:{on_color:'#123456'}}};
+  const {window, card, find, hass} = setup(t, config);
+  hass.states[id] = {state:'on',attributes:{friendly_name:'TP-Link Smart Plug Porch Hanging Lights'}};
+  card.hass = hass;
+  const editor = window.customElements.get('family-hub-live').getConfigElement();
+  editor.setConfig(config);
+  editor.hass = hass;
+  let saved;
+  editor.addEventListener('config-changed', event => { saved = event.detail.config; });
+  const edit = (labelText, value) => {
+    const label = [...editor.querySelectorAll('label')].find(node => node.textContent.trim() === labelText);
+    const input = label.querySelector('input');
+    input.value = value;
+    input.dispatchEvent(new window.Event('change'));
+    editor.setConfig(saved);
+    card.setConfig(saved);
+  };
+  edit('Display name', '  Porch Lights  ');
+  edit('Icon', 'mdi:string-lights');
+  assert.equal(saved.action_appearance[id].on_color, '#123456');
+  assert.equal(find('.quick-control > span').firstChild.textContent, 'Porch Lights');
+  assert.equal(find('.quick-control ha-icon').icon, 'mdi:string-lights');
+  find('#quick-toggle').click();
+  assert.equal(find('.quick-preview').getAttribute('aria-label'), 'Expand Quick Actions: Porch Lights');
+  assert.equal(find('.quick-preview ha-icon').icon, 'mdi:string-lights');
+  edit('Display name', '   ');
+  assert.equal(find('.quick-control > span').firstChild.textContent, hass.states[id].attributes.friendly_name);
+  assert.equal(find('.quick-preview span').textContent, hass.states[id].attributes.friendly_name);
+});

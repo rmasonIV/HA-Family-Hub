@@ -55,12 +55,14 @@ const ACTION_ICONS = {
   input_button:'mdi:gesture-tap-button', cover:'mdi:garage', climate:'mdi:thermostat'
 };
 const ACTION_ICON_CHOICES = [
-  'mdi:lightbulb', 'mdi:lightbulb-on', 'mdi:lamps', 'mdi:floor-lamp', 'mdi:led-strip-variant',
+  'mdi:lightbulb', 'mdi:lightbulb-on', 'mdi:lamps', 'mdi:string-lights', 'mdi:floor-lamp', 'mdi:led-strip-variant',
   'mdi:toggle-switch', 'mdi:garage', 'mdi:door', 'mdi:fan', 'mdi:power',
   'mdi:play-circle-outline', 'mdi:gesture-tap-button', 'mdi:thermostat'
 ];
 const isHexColor = color => typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color);
 const isIcon = icon => typeof icon === 'string' && /^mdi:[a-z0-9-]+$/.test(icon);
+const actionName = (appearance, entity, id) =>
+  (typeof appearance.name === 'string' && appearance.name.trim()) || entity?.attributes.friendly_name || id;
 const calendarInk = color => {
   const channels = [1,3,5].map(i => {
     const n = parseInt(color.slice(i,i+2),16)/255;
@@ -1145,7 +1147,7 @@ function mountClimateAction(controls, host, id) {
     const entity = hass.states[id];
     const attributes = entity?.attributes ?? {};
     const available = entity && !['unknown','unavailable'].includes(entity.state);
-    const name = appearance.name || attributes.friendly_name || id;
+    const name = actionName(appearance, entity, id);
     label.textContent = name;
     tile.setAttribute('aria-label', name);
     heading.disabled = !entity;
@@ -1692,7 +1694,7 @@ function mount(root, host) {
     icon.setAttribute('aria-hidden', 'true');
     icon.icon = isIcon(appearance.icon) ? appearance.icon : ACTION_ICONS[domainOf(id)];
     const label = window.document.createElement('span');
-    label.textContent = appearance.name || id;
+    label.textContent = actionName(appearance, null, id);
     button.setAttribute('aria-label', `Expand Quick Actions: ${label.textContent}`);
     button.append(icon, label);
     button.onclick = () => {
@@ -2441,13 +2443,13 @@ function mount(root, host) {
     lastTemperature = current;
     lastUnit = unit;
     for (const {id, appearance, button, label} of previewLabels) {
-      const name = appearance.name || hass.states[id]?.attributes.friendly_name || id;
+      const name = actionName(appearance, hass.states[id], id);
       label.textContent = name;
       button.setAttribute('aria-label', `Expand Quick Actions: ${name}`);
     }
     for (const {id,button,label,state,appearance,busy} of actionButtons) {
       const entity = hass.states[id];
-      label.firstChild.textContent = entity?.attributes.friendly_name || id;
+      label.firstChild.textContent = actionName(appearance, entity, id);
       state.textContent = entity?.state ?? 'Unavailable';
       const domain = domainOf(id);
       button.disabled = busy() || !entity || ['unavailable','unknown'].includes(entity.state) ||
@@ -3091,6 +3093,14 @@ class FamilyHubLiveEditor extends HTMLElement {
             ...this.config.action_appearance, [id]:{...appearance,[property]:value}
           });
           const fields = document.createElement('div');
+          const nameLabel = document.createElement('label');
+          const nameInput = document.createElement('input');
+          nameInput.type = 'text';
+          nameInput.placeholder = this._hass.states[id]?.attributes.friendly_name || id;
+          nameInput.value = typeof appearance.name === 'string' ? appearance.name : '';
+          nameInput.onchange = () => saveAppearance('name', nameInput.value.trim());
+          nameLabel.append('Display name ',nameInput);
+          fields.append(nameLabel);
           const iconLabel = document.createElement('label');
           const iconInput = document.createElement('input');
           const suggestions = document.createElement('datalist');
