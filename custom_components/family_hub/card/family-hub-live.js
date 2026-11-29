@@ -383,7 +383,22 @@ small,.muted{color:#627083}.notice{padding:10px 14px;background:#e6f3ff;border-r
 #profile-previews {display:flex;min-width:0;overflow-x:auto}
 #profile-previews[hidden] {display:none}
 #profile-previews button {display:inline-flex;align-items:center;gap:4px;padding:0 6px;white-space:nowrap;cursor:pointer}
-.profile-icon {flex:none;--mdc-icon-size:20px}
+.profile-identity {
+  --profile-identity-size:34px;
+  display:inline-grid;place-items:center;flex:none;overflow:hidden;vertical-align:middle;
+  width:var(--profile-identity-size);height:var(--profile-identity-size);border-radius:6px;
+}
+.profile-identity:has(ha-icon) {
+  background:color-mix(in srgb,var(--profile-color) 25%,var(--fh-surface));
+}
+.profile-identity ha-icon {--mdc-icon-size:18px}
+[data-action=profile] .profile-identity {--profile-identity-size:22px}
+[data-action=profile] .block-avatar {zoom:.647}
+#profile-buttons [data-action=profile] {padding:6px 9px;flex-wrap:wrap;overflow-wrap:anywhere}
+#profile-buttons [data-action=profile]:focus-visible,.profile-nav button:focus-visible {
+  outline:2px solid currentColor;outline-offset:-2px;
+}
+.profile-balance {font-size:.8em;color:var(--secondary-text-color,inherit);white-space:nowrap}
 #profiles-toggle::after {content:'⌃';float:right}
 #profiles-toggle[aria-expanded=false]::after {content:'⌄'}
 #profile-buttons[hidden] {display:none}
@@ -411,7 +426,7 @@ small,.muted{color:#627083}.notice{padding:10px 14px;background:#e6f3ff;border-r
 .block-avatar {
   --hair:#403027;--skin:#e3af84;
   position:relative;display:inline-block;flex:none;width:34px;height:34px;overflow:hidden;
-  background:color-mix(in srgb,var(--profile-color) 54%,white);border-radius:8px;
+  background:color-mix(in srgb,var(--profile-color) 54%,var(--fh-surface));border-radius:8px;
   vertical-align:middle;
 }
 .block-avatar[data-avatar=mom] {--hair:#5d342d;--skin:#dca27c}
@@ -1166,9 +1181,16 @@ function mountProfiles(root, host) {
   const names = {parent:'Parent', child:'Child', pet:'Pet', dad:'Dad', mom:'Mom', girl:'Girl', boy:'Boy'};
   const options = (items, selected) => items.map(([id, name]) =>
     `<option value="${escapeText(id)}" ${id === selected ? 'selected' : ''}>${escapeText(name)}</option>`).join('');
-  const avatar = profile => profile.avatar === 'pet' ? '<span aria-hidden="true">🐾</span>' :
-    `<span class="block-avatar" data-avatar="${profile.avatar}" style="--profile-color:${profile.color}" aria-hidden="true"><i class="avatar-head"></i><i class="avatar-shirt"></i></span>`;
-  const profileIcon = profile => `<ha-icon class="profile-icon" icon="${escapeText(profile.icon || (profile.role === 'pet' ? 'mdi:paw' : 'mdi:account-circle-outline'))}" aria-hidden="true"></ha-icon>`;
+  const humanAvatars = ['dad','mom','girl','boy'];
+  const profileIdentity = profile => {
+    const color = /^#[0-9a-f]{6}$/i.test(profile.color) ? profile.color : '#9acdf5';
+    const isPet = profile.role === 'pet' || profile.avatar === 'pet';
+    const icon = /^mdi:[a-z0-9-]{1,64}$/.test(profile.icon) ? profile.icon : '';
+    const face = !icon && !isPet && humanAvatars.includes(profile.avatar)
+      ? `<span class="block-avatar" data-avatar="${profile.avatar}"><i class="avatar-head"></i><i class="avatar-shirt"></i></span>`
+      : `<ha-icon icon="${icon || (isPet ? 'mdi:paw' : 'mdi:account-circle-outline')}"></ha-icon>`;
+    return `<span class="profile-identity" style="--profile-color:${color}" aria-hidden="true">${face}</span>`;
+  };
   const status = {pending:'Waiting for approval', approved:'Approved', declined:'Declined', fulfilled:'Fulfilled'};
   const time = value => new Intl.DateTimeFormat(undefined, {
     dateStyle:'medium', timeStyle:'short', timeZone:host.hass?.config?.time_zone || undefined
@@ -1188,8 +1210,11 @@ function mountProfiles(root, host) {
   };
 
   function drawRibbon() {
-    const summaries = (state?.profiles || []).filter(profile => profile.enabled).map(profile =>
-      button('profile', `${profileIcon(profile)}${escapeText(profile.name)}${profile.role === 'child' ? ` <span>${profile.coins} coins</span>` : ''}`, profile.id)).join('');
+    const summaries = (state?.profiles || []).filter(profile => profile.enabled).map(profile => {
+      const balance = profile.role === 'child' && Number.isFinite(profile.coins)
+        ? ` <span class="profile-balance">${profile.coins} coins</span>` : '';
+      return button('profile', `${profileIdentity(profile)}<span>${escapeText(profile.name)}</span>${balance}`, profile.id);
+    }).join('');
     buttons.innerHTML = summaries;
     previews.innerHTML = summaries;
     if (state?.parent) buttons.insertAdjacentHTML('beforeend', button('settings','Parent settings'));
@@ -1256,7 +1281,7 @@ function mountProfiles(root, host) {
       const history = state.history[profile.id] || [];
       return history.length ? list(history.map(item => row(`<strong>${escapeText(item.title)}</strong><p>${time(item.at)}</p>`,status[item.status]))) : '<p>No chores completed yet.</p>';
     };
-    return `<section class="chore-quest" style="--profile-color:${profile.color}"><header><strong>${avatar(profile)} Chore Quest</strong><span>${money(profile.coins)} available</span></header>
+    return `<section class="chore-quest" style="--profile-color:${profile.color}"><header><strong>${profileIdentity(profile)} Chore Quest</strong><span>${money(profile.coins)} available</span></header>
       <nav class="profile-nav" aria-label="Family Tasks section">${['chores','rewards','activity'].map(key =>
         `<button type="button" class="action-button" data-action="tab" data-key="${key}" aria-pressed="${tab === key}">${key[0].toUpperCase()+key.slice(1)}</button>`).join('')}</nav>
       ${({chores,rewards,activity})[tab]()}</section>`;
@@ -1280,7 +1305,7 @@ function mountProfiles(root, host) {
         select('role','Role',Object.entries(names).slice(0,3),profile.role)) +
       select('avatar','Avatar',['dad','mom','girl','boy','pet'].map(key => [key,names[key]]),profile.avatar) +
       input('color','Color',profile.color || '#9acdf5','color') +
-      input('icon','Ribbon icon',profile.icon || '','text','placeholder="mdi:account-circle-outline" pattern="mdi:[a-z0-9-]+"') +
+      input('icon','Custom icon (optional)',profile.icon || '','text','placeholder="mdi:account-circle-outline" pattern="mdi:[a-z0-9-]+"') +
       select('ha_user_id','Linked Home Assistant account',userOptions(),profile.ha_user_id || '') +
       select('todo_entity','Parent to-do list',[['','None'], ...Object.keys(host.hass.states).filter(id => id.startsWith('todo.')).map(id =>
         [id,host.hass.states[id].attributes.friendly_name || id])], profile.todo_entity || '') +
@@ -1330,7 +1355,7 @@ function mountProfiles(root, host) {
       return;
     }
     const switcher = `<nav class="profile-nav" aria-label="Switch profile">${state.profiles.filter(item => item.enabled).map(item =>
-      button('profile',`${profileIcon(item)}${escapeText(item.name)}`,item.id)).join('')}</nav>`;
+      button('profile',`${profileIdentity(item)}${escapeText(item.name)}`,item.id)).join('')}</nav>`;
     const taskView = profile?.role === 'child' ? childView(profile) : profile?.role === 'parent' ?
       `<h4>To-do</h4>${profile.todo_entity ? fields('add_todo','',input('summary','New item','','text','maxlength="240" required'),'Add item') + list(todos.map(item => row(
         `<label><input type="checkbox" data-todo="${escapeText(item.uid)}" ${item.status === 'completed' ? 'checked' : ''}> ${escapeText(item.summary)}</label>`))) : '<p>No Home Assistant to-do list is linked.</p>'}` : '';
