@@ -790,7 +790,7 @@ ${decorated ? `<div class="calendar-surround" data-frame="${frame}" data-seasona
 <section id="kitchen" aria-labelledby="kitchen-title" hidden>
   <div class="kitchen-header">
     <h3 id="kitchen-title">Kitchen</h3>
-    <a id="kitchen-mealie" target="_blank" rel="noopener noreferrer" hidden>Open meal planner in Mealie ↗</a>
+    <a id="kitchen-mealie" target="_blank" rel="noopener noreferrer" hidden>Open Mealie ↗</a>
   </div>
   <p id="kitchen-status" class="muted" role="status" hidden></p>
   <div class="kitchen-grid">
