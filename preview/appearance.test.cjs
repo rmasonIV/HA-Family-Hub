@@ -140,6 +140,10 @@ test('Mealie recipe opens above the calendar and leaves the selected day in plac
   const page = await browser.newPage({hasTouch:true, viewport:{width:390,height:844}});
   await page.route(/^https?:/, route => route.abort());
   await page.goto(pathToFileURL(join(__dirname, 'live.html')).href+'?mealie');
+  // Explicitly put the calendars in the dialog so font metrics do not decide
+  // whether this test exercises overflow.
+  await page.locator('family-hub-live').evaluate(card =>
+    card.setConfig({...card.cardConfig,pinned_calendars:[]}));
   const calendar = page.locator('.calendar');
   const header = page.locator('#quick-actions .quick-header');
   await page.locator('#quick-toggle').tap();
