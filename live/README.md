@@ -213,7 +213,7 @@ Family Tasks uses the integration’s reward storage and ledger code with a sepa
 
 ## Kitchen view
 
-In the Family Hub Live card editor, turn on **Startup defaults → Show Kitchen view**. The Kitchen button appears beside Week and Month. Configure the Mealie connection under **Family Hub Light → Configure → Mealie** and include its Dinner calendar on the card. A local Mealie browser URL and group allow recipe images and the **Open Mealie** shortcut. Turn off **Show Mealie links in Kitchen** to hide the meal planner and individual recipe links in Kitchen. The in-dashboard **View recipe** button remains available. The calendar Event Assistant appears in Week and Month when configured. Kitchen does not offer meal-plan editing.
+In the Family Hub Live card editor, turn on **Startup defaults → Show Kitchen view**. The Kitchen button appears beside Week and Month. Configure the Mealie connection under **Family Hub Light → Configure → Mealie** and include its Dinner calendar on the card. A local Mealie browser URL and group allow recipe images and the **Open Mealie** shortcut. Turn off **Show Mealie links in Kitchen** to hide the Mealie home page shortcut and individual recipe links in Kitchen. The in-dashboard **View recipe** button remains available. The calendar Event Assistant appears in Week and Month when configured. Kitchen does not offer meal-plan editing.
 
 ```yaml
 type: custom:family-hub-live

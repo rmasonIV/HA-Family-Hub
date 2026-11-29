@@ -14,3 +14,16 @@ Kitchen is a read-only Family Hub Live view for a wall tablet or phone. See the 
 - Calendar and recipe strings render as text. The existing school lunch subscription supplies the optional lunch summary. Kitchen adds no refresh interval and makes no write calls.
 
 The preview uses simulated Home Assistant data. Verify the configured LAN origin and calendar permissions with the actual kiosk account before rollout.
+
+## Live verification
+
+On a test Home Assistant instance, keep a copy of the original card YAML and
+existing AI calendar selections. Under Family Hub Light → Configure, select the
+native Mealie Dinner calendar and add writable Google Calendar and read-only
+Remote Calendar and sports ICS entities. Enable the shared list and compare a
+card that inherits it with a card that keeps an explicit calendars list.
+Confirm the kiosk can read permitted events and open Kitchen recipes and images
+over its LAN connection. Confirm Event Assistant offers the writable entity
+only to a user with control permission. Restart Home Assistant and check that
+the options persist. Disable shared calendar management and restore the saved
+card configuration to confirm rollback.

@@ -140,6 +140,10 @@ test('Mealie recipe opens above the calendar and leaves the selected day in plac
   const page = await browser.newPage({hasTouch:true, viewport:{width:390,height:844}});
   await page.route(/^https?:/, route => route.abort());
   await page.goto(pathToFileURL(join(__dirname, 'live.html')).href+'?mealie');
+  // Explicitly put the calendars in the dialog so font metrics do not decide
+  // whether this test exercises overflow.
+  await page.locator('family-hub-live').evaluate(card =>
+    card.setConfig({...card.cardConfig,pinned_calendars:[]}));
   const calendar = page.locator('.calendar');
   const header = page.locator('#quick-actions .quick-header');
   await page.locator('#quick-toggle').tap();
@@ -147,9 +151,12 @@ test('Mealie recipe opens above the calendar and leaves the selected day in plac
   const box = await header.boundingBox();
   await page.touchscreen.tap(box.x+box.width-2,box.y+box.height/2);
   assert.equal(await page.locator('#quick-toggle').getAttribute('aria-expanded'),'true');
-  const label = page.locator('#calendar-legend button').first();
-  assert.ok((await label.boundingBox()).height >= 44);
-  assert.ok((await label.locator('.legend-label').boundingBox()).height < 44);
+  const overflow = page.getByRole('button', {name:/Other Calendars/});
+  assert.ok((await overflow.boundingBox()).height >= 44);
+  await overflow.tap();
+  const filters = page.getByRole('dialog', {name:'Other Calendars'});
+  assert.equal(await filters.getByRole('checkbox').count(), 3);
+  await filters.getByRole('button', {name:'Done'}).tap();
   const widget = page.locator('.household-widget').filter({hasText:"Tonight's dinner"});
   const trigger = widget.getByRole('button',{name:/View recipe/});
   await trigger.waitFor();
@@ -410,10 +417,10 @@ test('integration calendars leave pins and colors editable on the dashboard', as
 });
 
 test('Kitchen uses the existing dinner, recipe and lunch data on wall and phone displays', async t => {
-  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
-  t.after(() => browser.close());
   for (const width of [1366,320]) {
     await t.test(String(width), async t => {
+      const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+      t.after(() => browser.close());
       const page = await browser.newPage({viewport:{width,height:768},hasTouch:true});
       t.after(() => page.close());
       const errors = [];
@@ -433,7 +440,7 @@ test('Kitchen uses the existing dinner, recipe and lunch data on wall and phone 
       assert.ok(await kitchen.getByText('Leftovers',{exact:true}).isVisible());
       assert.ok(await kitchen.getByText(/Turkey taco bowls/).isVisible());
       assert.ok(await kitchen.getByText('Baked pasta',{exact:true}).isVisible());
-      assert.equal(await kitchen.getByRole('link',{name:'Open meal planner in Mealie'}).getAttribute('href'),'https://mealie.example.test/');
+      assert.equal(await kitchen.getByRole('link',{name:'Open Mealie'}).getAttribute('href'),'https://mealie.example.test/');
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await kitchen.getByRole('button',{name:'View recipe: Lemon chickpea bowls'}).tap();
       const recipe = page.locator('#recipe-details');
