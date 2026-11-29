@@ -457,11 +457,11 @@ test('Kitchen reports empty plans and missing Mealie, and is opt-in with Month a
   const preview = pathToFileURL(join(__dirname,'live.html'));
   preview.search = 'kitchen&empty-meals';
   await page.goto(preview.href);
-  await page.getByText('No dinner planned today.').waitFor();
+  await page.locator('#kitchen-dinner').filter({hasText:'No dinner planned today.'}).waitFor();
   await page.getByText('No dinners planned for the next six days.').waitFor();
   preview.search = 'kitchen&mealie-unavailable';
   await page.goto(preview.href);
-  await page.locator('#kitchen-status').getByText(/Mealie unavailable/).waitFor();
+  await page.locator('#kitchen-status').filter({hasText:/Mealie unavailable/}).waitFor();
   assert.equal(await page.locator('#kitchen-mealie').isVisible(),false);
   await page.locator('family-hub-live').evaluate(card => {
     const {default_view, ...config} = card.cardConfig;
