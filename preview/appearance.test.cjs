@@ -132,6 +132,22 @@ test('Quick Actions stay compact and keep thermostat targets usable on touch dis
   assert.equal(await climate.isVisible(), true);
   assert.equal(await ribbon.locator('#quick-toggle').evaluate(button =>
     button.getRootNode().activeElement === button), true);
+
+  await page.setViewportSize({width:1366,height:768});
+  await page.locator('family-hub-live').evaluate(card => {
+    const id = 'switch.porch';
+    card.setConfig({...card.cardConfig,
+      actions:['light.living_room','climate.demo',id],
+      action_appearance:{[id]:{name:'TP-LINK Smart Plug for the Porch Hanging Lights and Outdoor Decoration'}}});
+  });
+  const tiles = await ribbon.locator('#quick-controls > .quick-control').all();
+  const boxes = await Promise.all(tiles.map(control => control.boundingBox()));
+  assert.equal(boxes.length, 3);
+  assert.ok(boxes[2].height > 62, 'the porch label wraps and needs a taller tile');
+  for (const box of boxes) {
+    assert.equal(box.y, boxes[2].y);
+    assert.equal(box.height, boxes[2].height);
+  }
 });
 
 test('Mealie recipe opens above the calendar and leaves the selected day in place', async t => {

@@ -490,6 +490,7 @@ small,.muted{color:#627083}.notice{padding:10px 14px;background:#e6f3ff;border-r
 .lunch-dates button,.lunch-widget button,#school-lunch-menu button{min-height:44px;min-width:44px}
 .lunch-dates [aria-pressed="true"]{box-shadow:inset 0 0 0 2px var(--primary-color,#3675ad)}
 .action-grid{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;padding:8px;border-top:1px solid #dce2e9}
+#quick-controls{align-items:stretch}
 .quick-control{display:flex;align-items:center;gap:8px;min-width:0;max-width:min(100%,24rem);min-height:62px;padding:8px;border:1px solid #cbd5e1;border-radius:9px;background:#f4f7fb;text-align:left;color:inherit}
 .quick-control[aria-pressed="true"]{background:#fff1bf}
 .quick-control small,.device strong{display:block}
