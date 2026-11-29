@@ -1424,13 +1424,6 @@ function mountProfiles(root, host) {
     return new Date(+date - date.getTimezoneOffset() * 60000).toISOString().slice(0,16);
   }
 
-  const careDay = new Intl.DateTimeFormat('en-CA', {
-    year:'numeric', month:'2-digit', day:'2-digit', timeZone:host.hass?.config?.time_zone || undefined
-  });
-  const careDate = timestamp => {
-    const parts = Object.fromEntries(careDay.formatToParts(new Date(timestamp)).map(({type,value}) => [type,value]));
-    return [parts.year,parts.month,parts.day].join('-');
-  };
   const careLabel = activity => `<strong>${careTypes[activity.care_type]}</strong>
     <p>${escapeText(activity.name)} · ${time(activity.at)} · ${careStatus[activity.status]}</p>`;
 
@@ -1452,8 +1445,13 @@ function mountProfiles(root, host) {
     const history = body.querySelector('#pet-care-history');
     if (!history) return;
     const profile = state.profiles.find(item => item.id === selected);
+    const careDay = new Intl.DateTimeFormat('en-CA', {
+      year:'numeric', month:'2-digit', day:'2-digit', timeZone:host.hass?.config?.time_zone || undefined
+    });
     const records = (state.pet_care?.[selected] || []).filter(activity => {
-      const day = careDate(activity.at);
+      const parts = Object.fromEntries(careDay.formatToParts(new Date(activity.at))
+        .map(({type,value}) => [type,value]));
+      const day = [parts.year,parts.month,parts.day].join('-');
       return (!historyFilters.type || activity.care_type === historyFilters.type) &&
         (!historyFilters.from || day >= historyFilters.from) &&
         (!historyFilters.through || day <= historyFilters.through);
