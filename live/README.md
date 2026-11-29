@@ -177,13 +177,15 @@ Open [the local demo](../preview/live.html?lunch) with fictional menus to try th
 
 Enable **Show Profiles ribbon** in the Live card editor or add `profiles: true` to the card YAML. The ribbon sits above Quick Actions and opens independently.
 
-1. Sign in to Home Assistant as an administrator, open **Profiles → Parent settings**, and add the household profiles. Choose each profile’s role, ribbon icon and optional child avatar color. For adults, select an existing Home Assistant `todo.*` list. Home Assistant handles access to that list.
+1. Sign in to Home Assistant as an administrator, open **Profiles → Parent settings**, and add the household profiles. Choose each profile’s role, avatar and color. An optional Material Design icon takes precedence over the avatar in both the ribbon and profile dialog. Profiles without a usable avatar or icon use an account or paw icon. For adults, select an existing Home Assistant `todo.*` list. Home Assistant handles access to that list.
 2. For the kitchen touchscreen, select a dedicated non-admin Home Assistant account under **Profiles and kitchen touchscreen**, then sign the touchscreen into that account. Keep administrator sessions on a separate device. Give the kiosk account only the Home Assistant and Family Hub permissions it needs. It can switch between enabled child profiles and submit chores or reward requests without a PIN. Approvals, profile settings and coin adjustments require a real Home Assistant admin session. A linked Home Assistant account can also access its matching profile.
 3. Add chores under **Shared chores** and prizes under **Reward catalog**. Children use **Mark done** once. Approve completions under **Approvals** to award coins, or use **Return to chores** to reopen an unapproved submission without an award. Use **Open for next time** when an approved chore is ready to repeat. The shared list shows the last completion and each child sees up to ten recent entries.
 
 Reward requests reserve coins at the submitted price. Approval spends them, declining releases them, and fulfillment is tracked separately. You can pause or retire an individual prize, or pause new requests for a child until a specified time. Successfully saved requests emit the Home Assistant event `family_hub_reward_requested` for optional notification automations. The pause rejects new requests before any reservation or event occurs.
 
-The [local demo](../preview/live.html?profiles&lunch) starts as a fictional kiosk. Use **Simulate admin session** to try approvals and the adult to-do lists. Demo changes reset on reload.
+Both ribbon states show the same profile identities. Select a name or avatar to open that profile. Only child profiles show a coin balance in the ribbon. Their chore status and rewards appear in the profile dialog.
+
+The [local demo](../preview/live.html?profiles&lunch) starts as a fictional kiosk. Use **Simulate admin session** to see adults, children and Scout together. Use **Dark theme** and the **Profiles** toggle to try both themes and ribbon states. Demo changes reset on reload.
 
 Family Tasks uses the integration’s reward storage and ledger code with a separate catalog and coin accounts. Existing standalone chores, rewards and balances stay in their original cards. Native to-do list access follows Home Assistant’s permissions for the linked entity.
 

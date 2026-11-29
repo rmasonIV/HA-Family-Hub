@@ -323,3 +323,59 @@ test('school lunch keeps the calendar visible and the weekly menu usable on a ph
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(errors, []);
 });
+
+test('the Profiles ribbon shares avatar identities with the dialog', async t => {
+  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:390,height:844}});
+  const profilesUrl = new URL('live.html?profiles', url);
+  await page.goto(profilesUrl.href);
+  const expanded = page.locator('#profile-buttons');
+  const collapsed = page.locator('#profile-previews');
+  const toggle = page.getByRole('button', {name:'Profiles', exact:true});
+  const dialog = page.locator('#profile-dialog');
+
+  const alex = expanded.getByRole('button', {name:'Alex 40 coins'});
+  await alex.waitFor();
+  assert.equal(await expanded.getByRole('button', {name:'Mom', exact:true}).count(), 0);
+  await page.getByRole('button', {name:'Simulate admin session'}).click();
+
+  const mom = expanded.getByRole('button', {name:'Mom', exact:true});
+  const dad = expanded.getByRole('button', {name:'Dad', exact:true});
+  const scout = expanded.getByRole('button', {name:'Scout', exact:true});
+  assert.equal(await mom.locator('.block-avatar').getAttribute('data-avatar'), 'mom');
+  assert.match(await mom.locator('.profile-identity').getAttribute('style'), /#8cc7a7/);
+  assert.equal(await dad.locator('ha-icon').getAttribute('icon'), 'mdi:account-circle-outline');
+  assert.equal(await scout.locator('ha-icon').getAttribute('icon'), 'mdi:dog');
+  assert.equal(await alex.locator('.block-avatar').getAttribute('data-avatar'), 'girl');
+  assert.equal(await alex.locator('.profile-identity').getAttribute('aria-hidden'), 'true');
+  assert.equal(await expanded.locator('.profile-balance').count(), 2);
+
+  await mom.click();
+  await dialog.getByRole('heading', {name:'Mom', exact:true}).waitFor();
+  await dialog.getByText('Pack the library books').waitFor();
+  await dialog.getByRole('button', {name:'Close Family Tasks'}).click();
+
+  await page.getByRole('button', {name:'Dark theme'}).click();
+  await toggle.click();
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(await expanded.isVisible(), false);
+  assert.equal(await collapsed.locator('.block-avatar').count(), 3);
+  const collapsedAlex = collapsed.getByRole('button', {name:'Alex 40 coins'});
+  const ribbonIdentity = await collapsedAlex.locator('.profile-identity').innerHTML();
+  await collapsedAlex.focus();
+  await page.keyboard.press('Enter');
+  await dialog.getByRole('heading', {name:'Alex', exact:true}).waitFor();
+  assert.equal(await dialog.locator('.chore-quest .profile-identity').innerHTML(), ribbonIdentity);
+  await dialog.getByText('Unload the dishwasher', {exact:false}).waitFor();
+  await dialog.getByRole('button', {name:'Close Family Tasks'}).click();
+
+  await collapsed.getByRole('button', {name:'Scout', exact:true}).click();
+  await dialog.getByRole('heading', {name:'Scout', exact:true}).waitFor();
+  assert.equal(await dialog.locator('.profile-coins').count(), 0);
+  await dialog.getByRole('button', {name:'Close Family Tasks'}).click();
+  await toggle.click();
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+  assert.equal(await collapsed.isVisible(), false);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});

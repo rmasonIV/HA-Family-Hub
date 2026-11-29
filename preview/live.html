@@ -210,11 +210,11 @@
   };
   const familyTasks = {
     profiles:[
-      {id:'mom',name:'Mom',role:'parent',icon:'mdi:account-circle-outline',todo_entity:'todo.mom'},
-      {id:'dad',name:'Dad',role:'parent',icon:'mdi:account-circle-outline',todo_entity:'todo.dad'},
+      {id:'mom',name:'Mom',role:'parent',avatar:'mom',color:'#8cc7a7',todo_entity:'todo.mom'},
+      {id:'dad',name:'Dad',role:'parent',avatar:null,color:'#9ab6df',todo_entity:'todo.dad'},
       {id:'alex',name:'Alex',role:'child',avatar:'girl',color:'#9acdf5',coins:40},
       {id:'sam',name:'Sam',role:'child',avatar:'boy',color:'#efadd0',coins:55},
-      {id:'pet',name:'Scout',role:'pet',icon:'mdi:paw'}
+      {id:'pet',name:'Scout',role:'pet',avatar:'pet',icon:'mdi:dog',color:'#deb78a'}
     ].map(profile => ({enabled:true,avatar:'dad',color:'#9acdf5',...profile})),
     chores:[
       {id:'dishes',title:'Unload the dishwasher',icon:'mdi:dishwasher',expectation:'Put the clean dishes away.',coins:20},
