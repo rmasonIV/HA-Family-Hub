@@ -44,7 +44,7 @@ Google Calendar, Remote Calendar, Mealie Dinner and sports ICS calendars all use
 | `default_view` | `week` | Initial calendar view. Use `week`, `month` for the full grid, or `month_details` to open Month with today’s details visible. |
 | `week_start` | `monday` | First column in both views. Choose `monday` or `sunday`. |
 | `actions` | Empty list | Up to four unique supported entity IDs. Actions support lights, switches, input booleans, scripts, buttons, input buttons, covers, and climate entities. Covers only offer opening from the closed state and ask for confirmation. |
-| `action_appearance` | Domain icon and theme fill | Map action IDs to an optional `icon`, `off_color`, and `on_color`. Use `off_color` for actions other than toggles. Climate actions also accept an optional `name`. |
+| `action_appearance` | Domain icon and theme fill | Map action IDs to an optional `name`, `icon`, `off_color`, and `on_color`. Use `off_color` for actions other than toggles. |
 | `ribbon_default` | `expanded` | Starts Quick Actions `expanded` or `collapsed`. The header toggles it for the current visit. When collapsed, the ribbon shows an icon and label for each configured action. Tap any preview to expand the ribbon, then use the expanded control to operate the device. Swipe across the previews if they extend past the card edge. |
 | `widgets` | Empty list | Up to four built-in card configurations, entity IDs, or Family Hub widgets: `upcoming-event`, `countdown`, `tonights-dinner`, `school-lunch`. |
 | `school_lunch_mode` | `automatic` | Choose `today`, `next`, or `automatic`. |
@@ -231,6 +231,10 @@ mealie:
 Enable **Allow dinner-calendar readers to search recipes and see this Mealie account’s favorites** in the Mealie configuration. Then enable **Show recipe browser** in the card editor or set `recipe_browser: true` in its YAML. Use the integration connection for this feature. Cards with legacy Mealie YAML can migrate by removing the YAML connection block after configuring the integration.
 
 The browser uses the Mealie account already connected to Home Assistant. Anyone with read permission on the selected Dinner calendar can see that account’s favorites and search the recipes it can access when browsing is enabled. Favorites are read-only, eight per page. Search pages through up to 100 matches from Home Assistant’s search action. Narrow the search to find recipes outside that result set. The card caches recent successful results for up to five minutes. No second Mealie token or direct server URL is required.
+
+## Quick Action names and icons
+
+In the Family Hub Live card editor, find the entity under **Quick Actions** and enter a **Display name** and an **Icon**. For example, set a porch switch to **Porch Lights** with `mdi:string-lights`. Choose a suggested icon or type any valid `mdi:` name. Both ribbon states use these settings. Clear the name to use the Home Assistant entity name, or clear the icon to use the action’s default icon. These settings apply only to this card.
 
 ## Thermostat Quick Actions
 
