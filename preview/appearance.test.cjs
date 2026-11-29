@@ -408,3 +408,81 @@ test('integration calendars leave pins and colors editable on the dashboard', as
   await page.locator('#other-calendars').getByText('School & activities').waitFor();
   assert.deepEqual(errors, []);
 });
+
+test('Kitchen uses the existing dinner, recipe and lunch data on wall and phone displays', async t => {
+  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+  t.after(() => browser.close());
+  for (const width of [1366,320]) {
+    await t.test(String(width), async t => {
+      const page = await browser.newPage({viewport:{width,height:768},hasTouch:true});
+      t.after(() => page.close());
+      const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      await page.route('https://mealie.example.test/api/media/**', route => route.fulfill({
+        contentType:'image/png',
+        body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAXNSR0IArs4c6QAAAA1JREFUGFdjYGBg+A8AAQQBAHAgZQsAAAAASUVORK5CYII=', 'base64')
+      }));
+      const kitchenUrl = pathToFileURL(join(__dirname,'live.html'));
+      kitchenUrl.search = 'kitchen';
+      await page.goto(kitchenUrl.href);
+      const kitchen = page.locator('section#kitchen');
+      await kitchen.getByText('Lemon chickpea bowls',{exact:true}).waitFor();
+      await kitchen.getByText('Roasted chickpeas with cucumber and lemon over rice.').waitFor();
+      await kitchen.locator('img').waitFor();
+      assert.equal(await kitchen.locator('img').getAttribute('referrerpolicy'),'no-referrer');
+      assert.ok(await kitchen.getByText('Leftovers',{exact:true}).isVisible());
+      assert.ok(await kitchen.getByText(/Turkey taco bowls/).isVisible());
+      assert.ok(await kitchen.getByText('Baked pasta',{exact:true}).isVisible());
+      assert.equal(await kitchen.getByRole('link',{name:'Open meal planner in Mealie'}).getAttribute('href'),'https://mealie.example.test/');
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await kitchen.getByRole('button',{name:'View recipe: Lemon chickpea bowls'}).tap();
+      const recipe = page.locator('#recipe-details');
+      await recipe.getByText('Chickpeas',{exact:true}).waitFor();
+      await page.keyboard.press('Escape');
+      await page.locator('#month-view').tap();
+      assert.ok(await page.locator('#month-grid').isVisible());
+      await page.locator('#week-view').tap();
+      assert.ok(await page.locator('#week-days').isVisible());
+      await page.locator('#kitchen-view').tap();
+      assert.ok(await kitchen.getByText(/Turkey taco bowls/).isVisible());
+      assert.equal(await page.locator('#assistant-open').isVisible(),false);
+      await page.locator('#month-view').tap();
+      await page.locator('#assistant-open').waitFor();
+      await page.locator('family-hub-live').evaluate(card =>
+        card.setConfig({...card.cardConfig,kitchen_mealie_link:false}));
+      await kitchen.getByText('Lemon chickpea bowls',{exact:true}).waitFor();
+      assert.equal(await kitchen.locator('#kitchen-mealie').isVisible(),false);
+      const recipeLinks = page.locator('.meal-recipe a');
+      await kitchen.locator('.meal-recipe a').waitFor({state:'attached'});
+      assert.ok(await recipeLinks.count() >= 2);
+      for (const link of await recipeLinks.all()) assert.equal(await link.isVisible(),false);
+      assert.ok(await kitchen.getByRole('button',{name:'View recipe: Lemon chickpea bowls'}).isVisible());
+      await page.locator('#month-view').tap();
+      await page.locator('#widget-panel .meal-recipe a').waitFor();
+      await page.locator('#kitchen-view').tap();
+      assert.ok(await kitchen.getByText(/Turkey taco bowls/).isVisible());
+      assert.deepEqual(errors,[]);
+    });
+  }
+});
+
+test('Kitchen reports empty plans and missing Mealie, and is opt-in with Month as the default', async t => {
+  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const preview = pathToFileURL(join(__dirname,'live.html'));
+  preview.search = 'kitchen&empty-meals';
+  await page.goto(preview.href);
+  await page.locator('#kitchen-dinner').filter({hasText:'No dinner planned today.'}).waitFor();
+  await page.getByText('No dinners planned for the next six days.').waitFor();
+  preview.search = 'kitchen&mealie-unavailable';
+  await page.goto(preview.href);
+  await page.locator('#kitchen-status').filter({hasText:/Mealie unavailable/}).waitFor();
+  assert.equal(await page.locator('#kitchen-mealie').isVisible(),false);
+  await page.locator('family-hub-live').evaluate(card => {
+    const {default_view, ...config} = card.cardConfig;
+    card.setConfig({...config,kitchen:false});
+  });
+  assert.equal(await page.locator('#kitchen-view').isVisible(),false);
+  assert.equal(await page.locator('#month-view').getAttribute('aria-pressed'),'true');
+});

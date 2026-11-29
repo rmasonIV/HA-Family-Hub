@@ -153,7 +153,7 @@ test('a pane showing today follows the first day of a new month', async t => {
 
 test('legend isolates one calendar across both views and both event detail displays without fetching', async t => {
   const {window, root, find, calls} = setup(t, {
-    calendars:['calendar.family','calendar.school'], calendar_colors:{'calendar.family':'#123456'}
+    calendars:['calendar.family','calendar.school'], default_view:'week', calendar_colors:{'calendar.family':'#123456'}
   });
   window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   await tick();
@@ -202,7 +202,7 @@ test('config skips malformed entries, deduplicates before applying limits and pr
   assert.deepEqual(created.map(config => config.type), ['sensor','weather-forecast','thermostat','tile']);
   assert.match(find('#config-status').textContent, /only the first 4 unique valid entries/);
   assert.match(find('#config-status').textContent, /weather_entity must/);
-  assert.equal(find('#week').hidden, false);
+  assert.equal(find('#month').hidden, false);
   card.setConfig({widgets:'sensor.wrong', calendars:{}, actions:42});
   assert.ok(find('#widget-panel').hidden);
   assert.match(find('#config-status').textContent, /widgets must be a list/);
@@ -371,7 +371,7 @@ test('missing permissions and invalid Mealie URLs leave the dinner event readabl
 
 test('Week navigation honors Sunday start and keeps browsed weeks through refreshes and view changes', async t => {
   const {window, card, find, calls} = setup(t, {
-    calendars:['calendar.family','calendar.school'], week_start:'sunday'
+    calendars:['calendar.family','calendar.school'], default_view:'week', week_start:'sunday'
   });
   await tick();
   assert.equal(find('[data-week-day="0"]').textContent, 'Sun 15');
@@ -863,7 +863,7 @@ test('the Quick Actions editor offers climate entities alongside switches', t =>
 test('pins, visibility and briefing scope remain independent as calendars are edited', async t => {
   const family = 'calendar.family';
   const school = 'calendar.school';
-  const config = {calendars:[family, school], pinned_calendars:[family], daily_briefing:true};
+  const config = {calendars:[family, school], pinned_calendars:[family], daily_briefing:true, default_view:'week'};
   const {window, card, find, hass, calls} = setup(t, config);
   await tick();
   const callsBefore = calls.length;
