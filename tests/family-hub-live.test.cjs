@@ -40,7 +40,11 @@ function setup(t, config, overrides = {}) {
       calls.push(path);
       return events[decodeURIComponent(path.split('/')[1].split('?')[0])] ?? [];
     },
-    ...overrides
+    ...overrides,
+    ...(overrides.callWS ? {callWS(request) {
+      if (request.type === 'family_hub/calendar_settings' && !overrides.calendarSettings) return Promise.resolve(null);
+      return overrides.callWS(request);
+    }} : {})
   };
   card.setConfig({type:'custom:family-hub-live', ...config});
   card.hass = hass;
@@ -942,4 +946,31 @@ test('Profiles ribbon uses server state and submits a shared chore occurrence in
   find('[data-key=rewards]').click();
   await tick();
   assert.match(find('#profile-body').textContent, /20 more coins to go/);
+});
+
+test('integration calendars supply display order, names and colors while YAML can override them', async t => {
+  const {card, root, calls} = setup(t, {}, {
+    calendarSettings:true,
+    async callWS({type}) {
+      if (type === 'family_hub/calendar_settings') return [
+        {entity:'calendar.school', name:'School & sports', color:'#123abc', display:true},
+        {entity:'calendar.family', name:'Household', color:'#234abc', display:true},
+        {entity:'calendar.hidden', name:'Hidden', display:false},
+      ];
+      return null;
+    }
+  });
+  await tick();
+  const labels = () => [...root.querySelectorAll('.legend-label')].map(node => node.textContent);
+  assert.deepEqual(labels(), ['School & sports','Household']);
+  assert.equal(root.querySelector('.legend-label').parentNode.style.getPropertyValue('--event-color'), '#123abc');
+  assert.ok(calls.some(path => decodeURIComponent(path).startsWith('calendars/calendar.school?')));
+  assert.ok(!calls.some(path => decodeURIComponent(path).startsWith('calendars/calendar.hidden?')));
+  card.setConfig({calendars:['calendar.family'], calendar_names:{'calendar.family':'On this dashboard'},
+    calendar_colors:{'calendar.family':'#345abc'}});
+  await tick();
+  assert.deepEqual(labels(), ['On this dashboard']);
+  assert.equal(root.querySelector('.legend-label').parentNode.style.getPropertyValue('--event-color'), '#345abc');
+  card.setConfig({calendars:[]});
+  assert.deepEqual(labels(), []);
 });

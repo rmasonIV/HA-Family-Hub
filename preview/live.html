@@ -37,6 +37,7 @@
   <h1>Family Hub Live preview</h1>
   <span>Fictional calendar, weather, and Mealie recipe data</span>
   <button type="button" id="theme" aria-pressed="false">Dark theme</button>
+  <a href="?managed-calendars">Integration calendars demo</a>
   <a href="?legend" id="legend-demo">Calendar legend demo</a>
   <a href="?lunch">School lunch demo</a>
   <a href="?profiles&lunch">Family Tasks demo</a>
@@ -102,6 +103,7 @@
   const params = new URLSearchParams(location.search);
   const capture = params.has('capture');
   const legendPreview = params.has('legend');
+  const managedPreview = params.has('managed-calendars');
   const lunchPreview = params.has('lunch');
   const profilesPreview = params.has('profiles');
   if (capture) {
@@ -204,7 +206,7 @@
     profiles:profilesPreview,
     ...(profilesPreview ? {pinned_calendars:['calendar.family','calendar.school']} : {}),
     school_lunch_day_panel:lunchPreview,
-    calendars:Object.keys(calendars),actions:['light.living_room','cover.garage','switch.porch','script.movie_time'],
+    ...(!managedPreview ? {calendars:Object.keys(calendars)} : {}),actions:['light.living_room','cover.garage','switch.porch','script.movie_time'],
     widgets:['sensor.outdoor_temperature','sensor.humidity', ...(mealiePreview ? [{type:'tonights-dinner'}] : []),
       ...(lunchPreview ? [{type:'school-lunch'}] : [])],action_appearance:{'light.living_room':{icon:'mdi:lamps',on_color:'#d48b22',off_color:'#738da8'}}
   };
@@ -319,6 +321,14 @@
       return () => {};
     }},
     async callWS(message) {
+      if (message.type === 'family_hub/calendar_settings') {
+        if (!managedPreview) return null;
+        return [
+          {entity:'calendar.school', name:'School & activities', color:'#2ba675', display:true},
+          {entity:'calendar.family', name:'Family plans', color:'#8b5cf6', display:true},
+          {entity:'calendar.mealie_dinner', name:'Dinner', color:'#f59e0b', display:true}
+        ].filter(row => Object.hasOwn(calendars, row.entity));
+      }
       if (profilesPreview) {
         if (message.type.startsWith('family_hub/dashboard_tasks/')) return previewTasks(message);
         if (message.type === 'family_hub/list_users') return {users:[{id:'demo-kiosk',name:'Kitchen kiosk'}]};
@@ -396,6 +406,19 @@
       card.hass = {...hass};
     }
   };
+  if (managedPreview) {
+    const previewSettings = document.querySelector('#calendar-settings');
+    const editor = document.createElement('family-hub-live-editor');
+    editor.setConfig(config);
+    editor.hass = hass;
+    editor.addEventListener('config-changed', ({detail}) => {
+      Object.assign(config, detail.config);
+      editor.setConfig(config);
+      renderCard();
+    });
+    previewSettings.append(editor);
+    previewSettings.hidden = false;
+  }
   if (legendPreview) {
     const previewSettings = document.querySelector('#calendar-settings');
     const editor = document.createElement('family-hub-live-editor');

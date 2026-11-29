@@ -131,6 +131,14 @@ class MealieReadTests(IsolatedAsyncioTestCase):
         self.assertTrue(mealie_read.valid_link("https://meals.example.test", "home"))
 
 
+    async def test_saved_credentials_are_not_returned_to_the_card(self):
+        self.settings["url"] = "https://meals.example.test?token=secret"
+        self.settings["api_token"] = "secret"
+        await self.request("settings")
+        self.connection.send_result.assert_called_once_with(1, {
+            "calendar": self.settings["calendar"], "url": "", "group": "", "browse": True,
+        })
+
     async def test_recipe_reads_follow_dinner_link_when_browsing_is_disabled(self):
         self.settings["browse"] = False
         await self.request("recipe", value="hidden-recipe", day="2026-11-27")
