@@ -1437,8 +1437,8 @@ function mountProfiles(root, host) {
       `<input type="hidden" name="pet_id" value="${escapeText(pet.id)}">` +
       select('profile_id','Care provided by',people.map(profile => [profile.id,profile.name]),activity?.profile_id) +
       select('care_type','Care activity',Object.entries(careTypes),activity?.care_type || 'feeding') +
-      input('at','Completion time (this device’s time zone)',activity ? localDate(Date.parse(activity.at)/1000) : '',
-        'datetime-local'), activity ? 'Save correction' : 'Record care');
+      input('at',activity ? 'New completion time (optional, device time zone)' : 'Completion time (optional, device time zone)',
+        '', 'datetime-local'), activity ? 'Save correction' : 'Record care');
   }
 
   function renderCareHistory() {
