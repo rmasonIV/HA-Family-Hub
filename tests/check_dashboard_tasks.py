@@ -1,5 +1,6 @@
 """Run from the repository root with Home Assistant installed."""
 import asyncio
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -46,8 +47,32 @@ async def check_dashboard_tasks():
                       ha_user_id=name.lower())
         alex, sam = rewards["dashboard_profiles"]
         await act(admin, "set_kiosk", user_id="kiosk")
+        pet = dict(name="Scout", role="pet", avatar="pet", color="#deb78a", enabled=True)
+        await act(admin, "save_profile", **pet)
+        dog = next(reversed(rewards["dashboard_profiles"]))
+        assert next(card for card in api._dashboard_state(kiosk, rewards)["profiles"] if card["id"] == dog)["species"] == "other"
+        await act(admin, "save_profile", **(pet | {"name": "Clover", "species": "cat"}))
+        cat = next(reversed(rewards["dashboard_profiles"]))
+        assert cat != dog
+        rewards["dashboard_profiles"][dog].pop("species")
+        assert next(card for card in api._dashboard_state(admin, rewards)["profiles"] if card["id"] == dog)["species"] == "other"
+        await act(admin, "save_profile", "invalid_input", **(pet | {"species": "plant"}))
+        await act(kiosk, "save_profile", "forbidden", profile_id=dog, **pet)
+        await act(admin, "save_profile", profile_id=dog, **(pet | {"species": "dog", "enabled": False}))
+        assert dog in rewards["dashboard_profiles"]
+        assert not api._dashboard_can_select(kiosk, rewards, dog)
+        await act(admin, "save_profile", profile_id=dog, **pet)
+        dogs = [card for card in api._dashboard_state(kiosk, rewards)["profiles"] if card["id"] == dog]
+        assert len(dogs) == 1 and dogs[0]["species"] == "dog" and "coins" not in dogs[0]
         await act(admin, "save_chore", title="Dishes", coins=15, expectation="Empty rack", icon="mdi:dishwasher")
         chore_id, = rewards["dashboard_chores"]
+        chore_values = dict(item_id=chore_id, title="Dishes", coins=15, expectation="Empty rack", icon="mdi:dishwasher")
+        await act(admin, "save_chore", "invalid_subject", subject_profile_id=alex, **chore_values)
+        await act(admin, "save_chore", subject_profile_id=cat, **chore_values)
+        await act(admin, "save_chore", **chore_values)
+        assert rewards["dashboard_chores"][chore_id]["subject_profile_id"] == cat
+        assert "subject_profile_id" not in api._dashboard_state(Connection("alex"), rewards)["chores"][0]
+        await act(kiosk, "submit", "forbidden", item_id=chore_id, occurrence=0, profile_id=dog)
         first_occurrence = {"item_id": chore_id, "occurrence": 0}
         await act(admin, "save_reward", title="Game time", coins=60)
         item, = rewards["catalog"]
@@ -96,8 +121,18 @@ async def check_dashboard_tasks():
         await act(admin, "review_reward", item_id=request["id"], decision="fulfill")
         assert request["status"] == "fulfilled"
         assert not api._dashboard_state(stranger, rewards)["profiles"]
-        assert len(api._dashboard_state(kiosk, rewards)["profiles"]) == 2
+        assert len(api._dashboard_state(kiosk, rewards)["profiles"]) == 4
         assert rewards["dashboard_chores"][chore_id]["history"][0]["profile_id"] == alex
+
+        await act(admin, "save_profile", profile_id=cat, **(pet | {"name": "Clover", "species": "cat", "enabled": False}))
+        reloaded = await store.async_load_rewards(SimpleNamespace(async_load=AsyncMock(
+            return_value=json.loads(json.dumps(stored)),
+        )))
+        tasks = reloaded["dashboard_tasks"]
+        assert tasks["dashboard_chores"][chore_id]["subject_profile_id"] == cat
+        assert tasks["dashboard_profiles"][cat]["species"] == "cat"
+        assert not api._dashboard_can_select(kiosk, tasks, cat)
+        assert saved.await_count > 0
 
 
 if __name__ == "__main__":

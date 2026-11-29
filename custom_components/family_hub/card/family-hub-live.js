@@ -1180,17 +1180,22 @@ function mountProfiles(root, host) {
   const toggle = root.getElementById('profiles-toggle');
   const money = (amount, prefix = '') => `<span class="profile-coins"><i aria-hidden="true"></i>${prefix}${amount} coins</span>`;
   const button = (action, text, id = '') => `<button type="button" class="action-button" data-action="${action}" data-key="${escapeText(id)}">${text}</button>`;
-  const names = {parent:'Parent', child:'Child', pet:'Pet', dad:'Dad', mom:'Mom', girl:'Girl', boy:'Boy'};
+  const names = {parent:'Adult', child:'Child', pet:'Pet', dad:'Dad', mom:'Mom', girl:'Girl', boy:'Boy'};
   const options = (items, selected) => items.map(([id, name]) =>
     `<option value="${escapeText(id)}" ${id === selected ? 'selected' : ''}>${escapeText(name)}</option>`).join('');
+  const petSpecies = {dog:'Dog', cat:'Cat', other:'Other'};
+  const petIcons = {dog:'mdi:dog', cat:'mdi:cat', paw:'mdi:paw', other:'mdi:paw'};
+  const petAvatars = [['pet','Match pet type'], ['dog','Dog'], ['cat','Cat'], ['paw','Paw']];
   const humanAvatars = ['dad','mom','girl','boy'];
   const profileIdentity = profile => {
     const color = /^#[0-9a-f]{6}$/i.test(profile.color) ? profile.color : '#9acdf5';
     const isPet = profile.role === 'pet' || profile.avatar === 'pet';
     const icon = /^mdi:[a-z0-9-]{1,64}$/.test(profile.icon) ? profile.icon : '';
+    const petIcon = Object.hasOwn(petIcons, profile.avatar) ? petIcons[profile.avatar] :
+      Object.hasOwn(petIcons, profile.species) ? petIcons[profile.species] : petIcons.other;
     const face = !icon && !isPet && humanAvatars.includes(profile.avatar)
       ? `<span class="block-avatar" data-avatar="${profile.avatar}"><i class="avatar-head"></i><i class="avatar-shirt"></i></span>`
-      : `<ha-icon icon="${icon || (isPet ? 'mdi:paw' : 'mdi:account-circle-outline')}"></ha-icon>`;
+      : `<ha-icon icon="${icon || (isPet ? petIcon : 'mdi:account-circle-outline')}"></ha-icon>`;
     return `<span class="profile-identity" style="--profile-color:${color}" aria-hidden="true">${face}</span>`;
   };
   const status = {pending:'Waiting for approval', approved:'Approved', declined:'Declined', fulfilled:'Fulfilled'};
@@ -1301,17 +1306,22 @@ function mountProfiles(root, host) {
 
   function parentView() {
     const pendingChores = state.chores.filter(chore => !chore.open && chore.last.status === 'pending');
-    const profileForm = (profile = {}) => fields('save_profile',profile.id,
-      input('name','Name',profile.name,'text','maxlength="240" required') +
-      (profile.id ? `<input type="hidden" name="role" value="${profile.role}">` :
-        select('role','Role',Object.entries(names).slice(0,3),profile.role)) +
-      select('avatar','Avatar',['dad','mom','girl','boy','pet'].map(key => [key,names[key]]),profile.avatar) +
-      input('color','Color',profile.color || '#9acdf5','color') +
-      input('icon','Custom icon (optional)',profile.icon || '','text','placeholder="mdi:account-circle-outline" pattern="mdi:[a-z0-9-]+"') +
-      select('ha_user_id','Linked Home Assistant account',userOptions(),profile.ha_user_id || '') +
-      select('todo_entity','Parent to-do list',[['','None'], ...Object.keys(host.hass.states).filter(id => id.startsWith('todo.')).map(id =>
-        [id,host.hass.states[id].attributes.friendly_name || id])], profile.todo_entity || '') +
-      `<label><input name="enabled" type="checkbox" ${profile.enabled !== false ? 'checked' : ''}> Show profile</label>`);
+    const profileForm = (profile = {}) => {
+      const pet = profile.role === 'pet';
+      return fields('save_profile',profile.id,
+        input('name','Name',profile.name,'text','maxlength="240" required') +
+        (profile.id ? `<input type="hidden" name="role" value="${escapeText(profile.role)}">` :
+          select('role','Role',Object.entries(names).slice(0,3),profile.role)) +
+        `<div data-pet-fields ${pet ? '' : 'hidden'}>${select('species','Pet type',Object.entries(petSpecies),profile.species || 'other')}
+        ${select('pet_avatar','Pet avatar',petAvatars,profile.avatar || 'pet')}</div>` +
+        `<div data-human-fields ${pet ? 'hidden' : ''}>${select('avatar','Avatar',[...humanAvatars,'pet'].map(key => [key,names[key]]),profile.avatar)}
+        ${select('todo_entity','Parent to-do list',[['','None'], ...Object.keys(host.hass.states).filter(id => id.startsWith('todo.')).map(id =>
+          [id,host.hass.states[id].attributes.friendly_name || id])], profile.todo_entity || '')}</div>` +
+        select('ha_user_id','Linked Home Assistant account',userOptions(),profile.ha_user_id || '') +
+        input('color','Color',profile.color || '#9acdf5','color') +
+        input('icon','Custom icon (optional)',profile.icon || '','text','placeholder="mdi:paw" pattern="mdi:[a-z0-9-]{1,64}"') +
+        `<label><input name="enabled" type="checkbox" ${profile.enabled !== false ? 'checked' : ''}> Active (clear to archive)</label>`);
+    };
     const choreForm = (chore = {}) => fields('save_chore',chore.id,
       titleInput(chore.title) + coinsInput(chore.coins) +
       input('icon','Home Assistant icon',chore.icon || 'mdi:checkbox-marked-outline','text','pattern="mdi:[a-z0-9-]+" required') +
@@ -1327,7 +1337,7 @@ function mountProfiles(root, host) {
         `<span>${item.status === 'pending' ? button('approve','Approve',item.id) + button('decline','Decline',item.id) : button('fulfill','Mark fulfilled',item.id)}</span>`)))}</details>
       <details><summary>Profiles and kitchen touchscreen</summary>
         ${fields('set_kiosk','',select('user_id','Non-admin kitchen account',userOptions(),state.kiosk_user || ''))}
-        ${state.profiles.map(profile => `<details><summary>${escapeText(profile.name)}</summary>${profileForm(profile)}
+        ${state.profiles.map(profile => `<details><summary>${escapeText(profile.name)}${profile.enabled ? '' : ' · Archived'}</summary>${profileForm(profile)}
           ${profile.role === 'child' ? fields('pause_requests',profile.id,
             input('until','Pause requests until',profile.paused_until ? localDate(profile.paused_until) : '', 'datetime-local'),'Save pause') +
             button('resume','Resume reward requests',profile.id) +
@@ -1349,6 +1359,15 @@ function mountProfiles(root, host) {
     return new Date(+date - date.getTimezoneOffset() * 60000).toISOString().slice(0,16);
   }
 
+  function petView(profile) {
+    const species = Object.hasOwn(petSpecies, profile.species) ? petSpecies[profile.species] : petSpecies.other;
+    return `<section aria-label="Pet care">
+      <p class="muted">${species} profile</p>
+      <h4>Care summary</h4><p>No care has been recorded.</p>
+      <h4>Recent activity</h4><p>No recent pet care activity.</p>
+    </section>`;
+  }
+
   function draw() {
     const profile = state?.profiles.find(item => item.id === selected && item.enabled);
     label.textContent = selected === 'settings' ? 'Parent settings' : profile?.name || 'Family Tasks';
@@ -1360,13 +1379,13 @@ function mountProfiles(root, host) {
       button('profile',`${profileIdentity(item)}${escapeText(item.name)}`,item.id)).join('')}</nav>`;
     const taskView = profile?.role === 'child' ? childView(profile) : profile?.role === 'parent' ?
       `<h4>To-do</h4>${profile.todo_entity ? fields('add_todo','',input('summary','New item','','text','maxlength="240" required'),'Add item') + list(todos.map(item => row(
-        `<label><input type="checkbox" data-todo="${escapeText(item.uid)}" ${item.status === 'completed' ? 'checked' : ''}> ${escapeText(item.summary)}</label>`))) : '<p>No Home Assistant to-do list is linked.</p>'}` : '';
+        `<label><input type="checkbox" data-todo="${escapeText(item.uid)}" ${item.status === 'completed' ? 'checked' : ''}> ${escapeText(item.summary)}</label>`))) : '<p>No Home Assistant to-do list is linked.</p>'}` : profile?.role === 'pet' ? petView(profile) : '';
     body.innerHTML = switcher + taskView;
   }
 
   async function loadTodos(profile) {
     todos = [];
-    if (!profile?.todo_entity) return;
+    if (profile?.role !== 'parent' || !profile.todo_entity) return;
     const result = await send({type:'call_service',domain:'todo',service:'get_items',
       target:{entity_id:profile.todo_entity},service_data:{status:['needs_action','completed']},return_response:true});
     todos = result?.response?.[profile.todo_entity]?.items || [];
@@ -1443,6 +1462,12 @@ function mountProfiles(root, host) {
   buttons.onclick = previews.onclick = body.onclick = onClick;
   body.onchange = event => {
     const box = event.target;
+    if (box.name === 'role' && box.form?.dataset.operation === 'save_profile') {
+      const pet = box.value === 'pet';
+      box.form.querySelector('[data-pet-fields]').hidden = !pet;
+      box.form.querySelector('[data-human-fields]').hidden = pet;
+      return;
+    }
     if (!box.dataset.todo) return;
     if (busy) { box.checked = !box.checked; return; }
     const profile = state.profiles.find(item => item.id === selected);
@@ -1481,6 +1506,13 @@ function mountProfiles(root, host) {
     for (const field of ['coins','delta']) if (field in data) data[field] = Number(data[field]);
     if (op === 'save_profile') {
       data.enabled = form.elements.enabled.checked;
+      if (data.role === 'pet') {
+        data.avatar = data.pet_avatar;
+        delete data.todo_entity;
+      } else {
+        delete data.species;
+      }
+      delete data.pet_avatar;
       for (const key of ['ha_user_id','todo_entity','icon']) if (!data[key]) delete data[key];
     }
     if (op === 'pause_requests') data.until = data.until ? Math.floor(new Date(data.until).getTime()/1000) : null;

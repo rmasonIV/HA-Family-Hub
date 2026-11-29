@@ -3944,6 +3944,8 @@ def _dashboard_state(connection, rewards):
             continue
         card = {field: profile[field] for field in ("name", "role", "avatar", "color", "enabled")}
         card.update(id=key, icon=profile.get("icon"))
+        if profile["role"] == "pet":
+            card["species"] = profile.get("species", "other")
         if key in children:
             card.update(coins=reward_engine.available_balance(rewards, key), paused_until=profile.get("paused_until"))
         if key in visible and profile["role"] == "parent":
@@ -3961,7 +3963,10 @@ def _dashboard_state(connection, rewards):
             if recent:
                 last = {field: recent[-1][field] for field in ("profile_id", "at", "status", "title", "coins")}
                 last["name"] = profiles[last["profile_id"]]["name"]
-            chores.append({field: value for field, value in chore.items() if field != "history"} | {"id": chore_id, "last": last})
+            card = {field: value for field, value in chore.items() if field != "history"}
+            if not admin and card.get("subject_profile_id") not in visible:
+                card.pop("subject_profile_id", None)
+            chores.append(card | {"id": chore_id, "last": last})
             for entry in recent:
                 if entry["profile_id"] in history:
                     history[entry["profile_id"]].append({"title": entry["title"], "at": entry["at"], "status": entry["status"]})
@@ -3991,6 +3996,8 @@ async def ws_dashboard_tasks_state(hass, connection, msg):
 _DASHBOARD_TEXT = vol.All(str, vol.Length(max=240))
 _DASHBOARD_ID = vol.All(str, vol.Length(min=1, max=80))
 _DASHBOARD_COINS = vol.All(int, vol.Range(min=0, max=9999))
+_PET_SPECIES = ("dog", "cat", "other")
+_PET_AVATARS = ("pet", "dog", "cat", "paw")
 _DASHBOARD_OPS = {
     "submit": {vol.Required("profile_id"): _DASHBOARD_ID, vol.Required("item_id"): _DASHBOARD_ID,
                vol.Required("occurrence"): vol.All(int, vol.Range(min=0))},
@@ -4004,6 +4011,7 @@ _DASHBOARD_OPS = {
                      vol.Required("occurrence"): vol.All(int, vol.Range(min=0))},
     "save_chore": {vol.Optional("item_id"): _DASHBOARD_ID, vol.Required("title"): _DASHBOARD_TEXT,
                    vol.Required("coins"): _DASHBOARD_COINS, vol.Required("expectation"): _DASHBOARD_TEXT,
+                   vol.Optional("subject_profile_id"): vol.Any(None, _DASHBOARD_ID),
                    vol.Required("icon"): vol.Match(r"^mdi:[a-z0-9-]{1,64}$")},
     "save_reward": {vol.Optional("item_id"): _DASHBOARD_ID, vol.Required("title"): _DASHBOARD_TEXT,
                     vol.Required("coins"): _DASHBOARD_COINS},
@@ -4016,7 +4024,8 @@ _DASHBOARD_OPS = {
     "pause_requests": {vol.Required("profile_id"): _DASHBOARD_ID, vol.Required("until"): vol.Any(None, vol.All(int, vol.Range(min=0, max=4102444800)))},
     "save_profile": {vol.Optional("profile_id"): _DASHBOARD_ID, vol.Required("name"): _DASHBOARD_TEXT,
                      vol.Required("role"): vol.In(("parent", "child", "pet")), vol.Required("enabled"): bool,
-                     vol.Required("avatar"): vol.In(("dad", "mom", "girl", "boy", "pet")),
+                     vol.Required("avatar"): vol.In(("dad", "mom", "girl", "boy", *_PET_AVATARS)),
+                     vol.Optional("species"): vol.In(_PET_SPECIES),
                      vol.Required("color"): vol.Match(r"^#[0-9a-fA-F]{6}$"),
                      vol.Optional("icon"): vol.Match(r"^mdi:[a-z0-9-]{1,64}$"),
                      vol.Optional("ha_user_id"): _DASHBOARD_ID, vol.Optional("todo_entity"): vol.Match(r"^todo\.[a-z0-9_]+$")},
@@ -4042,6 +4051,16 @@ def _dashboard_apply(rewards, op, data, actor):
         values["name"] = values["name"].strip()
         if not values["name"]:
             raise reward_engine.RewardError("invalid_profile", "Enter a profile name.")
+        if values["role"] == "pet":
+            # Older clients can omit species and older pets may have a human avatar.
+            values["species"] = values.get("species", (profile or {}).get("species", "other"))
+            if values["avatar"] not in _PET_AVATARS:
+                values["avatar"] = "pet"
+            values.pop("todo_entity", None)
+            if profile and profile.get("todo_entity"):
+                values["todo_entity"] = profile["todo_entity"]
+        elif "species" in values or values["avatar"] in ("dog", "cat", "paw"):
+            raise reward_engine.RewardError("invalid_profile", "Pet appearance requires a pet profile.")
         values["paused_until"] = (profile or {}).get("paused_until")
         profiles[profile_id or "fh_profile_" + secrets.token_hex(8)] = values
     elif op == "set_kiosk":
@@ -4052,8 +4071,14 @@ def _dashboard_apply(rewards, op, data, actor):
             raise reward_engine.RewardError("invalid_chore", "Enter a name for an existing or new chore.")
         if not target and len(chores) >= 100:
             raise reward_engine.RewardError("chore_limit", "The dashboard supports up to 100 shared chores.")
+        if "subject_profile_id" in data and data["subject_profile_id"] is not None:
+            subject = profiles.get(data["subject_profile_id"])
+            if not subject or subject["role"] != "pet" or not subject.get("enabled", True):
+                raise reward_engine.RewardError("invalid_subject", "Choose an active pet profile.")
         chore = chores.setdefault(target or "fh_chore_" + secrets.token_hex(8), {"history": [], "open": True, "occurrence": 0})
         chore.update(title=title, coins=data["coins"], expectation=data["expectation"].strip(), icon=data["icon"])
+        if "subject_profile_id" in data:
+            chore["subject_profile_id"] = data["subject_profile_id"]
     elif op in ("submit", "reopen", "return_chore"):
         chore = chores.get(target)
         if (not chore or (op == "submit") != chore["open"]

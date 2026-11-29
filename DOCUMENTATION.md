@@ -776,3 +776,15 @@ Licensed under the GNU General Public License v3.0 (GPL-3.0) — see
 and redistribute this software, provided that any distributed copies
 (including modified versions) remain under the same license and keep
 their source available.
+
+### Pet profiles in Family Hub Live
+
+Enable the Profiles ribbon, then open **Parent settings → Profiles and kitchen touchscreen → Add profile** using a Home Assistant administrator account. Set **Role** to **Pet**, select **Dog**, **Cat**, or **Other**, and choose a name, color, and avatar. The default avatar follows the pet type. An optional Home Assistant `mdi:` icon overrides the avatar. Each pet has its own stable ID, so two pets can share a name.
+
+Select a pet in the ribbon to see its care summary and recent activity. Both sections start empty. This version establishes pet profiles and the optional chore subject reference. Chore completions do not populate pet history in this version.
+
+To archive a pet, clear **Active (clear to archive)** in its profile settings and save. Archived pets disappear from the ribbon and remain in Parent settings, where you can reactivate them under their existing ID. An active pet is visible to administrators, the configured kitchen account, and its optionally linked Home Assistant account. Profile selection grants no management or reward permissions.
+
+Existing profiles need no manual migration. Legacy pets without a type display as **Other** and retain configured icons and colors. The stored adult role remains `parent`. The optional backend `subject_profile_id` on shared chores references a pet by ID. An omitted field preserves the old link, and an explicit null clears it. Archived pets keep existing references. This relationship has no effect on assignments, approvals, or rewards.
+
+In the PR preview, open the **Family Tasks demo** to see two pets. Select **Simulate admin session** to try adding, editing, and archiving a pet. Preview changes reset on reload.
