@@ -37,6 +37,7 @@ Google Calendar, Remote Calendar, Mealie Dinner and sports ICS calendars all use
 | `calendars` | Shared display list when enabled | Optional ordered list of Home Assistant `calendar.*` IDs for this dashboard. An explicit `[]` shows no calendars. |
 | `calendar_names` | Shared names or Home Assistant friendly names | Map calendar IDs to display names for this dashboard. |
 | `calendar_colors` | Shared colors or rotating palette | Map calendar IDs to quoted six-digit hex colors. The same color appears in the legend, cells, and event details. |
+| `calendar_legend_max` | 4 | Maximum number of primary calendar pills. Use zero to put every calendar in **Other Calendars**. |
 | `pinned_calendars` | All calendars eligible for the legend | List of calendar IDs to pin. Use `[]` to put every calendar in **Other Calendars**. |
 | `show_legend` | `true` | Show the calendar legend and its overflow control. |
 | `daily_briefing` | Integration setting | Set to `false` to hide AI Briefing on this card. Set to `true` to show status even before setup or to use an existing YAML package. |
@@ -57,11 +58,11 @@ Google Calendar, Remote Calendar, Mealie Dinner and sports ICS calendars all use
 | `appearance.frame` | `off` | `retro_tv` surrounds the calendar with a woodgrain TV frame. |
 | `appearance.seasonal_accent` | `off` | `christmas_retro` adds static holly sprigs to the upper perimeter. |
 
-In the visual editor, open **Calendars** and check **Pin to legend** for your most-used calendars. Four or five pins usually fit on a landscape tablet. You can pin any number. The legend keeps one row and places any pins that do not fit alongside unpinned calendars in **Other Calendars**. For example, **Other (8/10)** means eight of the ten calendars in the dialog are currently visible.
+In the visual editor, open **Calendars** and check **Pin to legend** for your most-used calendars. Use **Legend position** to order the pins independently of the calendar list. **Maximum primary calendars** defaults to four. Existing YAML pin lists are honored in their listed order. The legend keeps one row and places any pins that do not fit alongside unpinned calendars in **Other Calendars**. For example, **Other (8/10)** means eight of the ten calendars in the dialog are currently visible.
 
-Tap a pinned label or use a checkbox in **Other Calendars** to show or hide events immediately. **Select All** and **Clear All** apply to the calendars currently in the dialog. **Done** closes it. Filters follow you between Week, Month and day details for the current visit. All calendars start visible on page load, including newly added calendars. The saved pins control placement, and the AI Briefing uses its own calendar configuration.
+Tap a pinned label or use a checkbox in **Other Calendars** to show or hide events immediately. **Show All Calendars** and **Hide All Calendars** apply to every calendar, including the primary pills. **Done** closes it. Filters follow you between Week, Month and day details for the current visit. All calendars start visible on page load, including newly added calendars. The saved pins control placement, and the AI Briefing uses its own calendar configuration.
 
-Cards without `pinned_calendars` keep the existing quick-filter behavior, with overflow when the row runs out of space. Tap a label to isolate its calendar and tap it again to restore all calendars. Changing a checkbox or using a bulk action in the dialog switches the current visit to individual visibility toggles.
+Cards without `pinned_calendars` keep the existing quick-filter behavior, with overflow when the maximum is reached or the row runs out of space. Tap a label to isolate its calendar and tap it again to restore all calendars. Changing a checkbox or using a bulk action in the dialog switches the current visit to individual visibility toggles.
 
 ```yaml
 calendars:

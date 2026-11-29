@@ -212,11 +212,16 @@ function normalizeConfig(input, warnings = []) {
   const validTransition = typeof transition === 'string' && /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(transition);
   if (transition != null && !validTransition) warnings.push('school_lunch_transition must be a time in HH:MM format.');
   const calendars = list('calendars', id => isEntityId(id) && domainOf(id) === 'calendar' && id);
-  const pins = Array.isArray(config.pinned_calendars) ? new Set(config.pinned_calendars) : null;
+  const pins = Array.isArray(config.pinned_calendars) ? [...new Set(config.pinned_calendars)] : null;
+  const maximum = config.calendar_legend_max;
+  if (maximum != null && !(Number.isSafeInteger(maximum) && maximum >= 0)) {
+    warnings.push('calendar_legend_max must be a nonnegative whole number.');
+  }
   return {
     ...config,
     calendars,
-    pinned_calendars:pins ? calendars.filter(id => pins.has(id)) : undefined,
+    pinned_calendars:pins?.filter(id => calendars.includes(id)),
+    calendar_legend_max:Number.isSafeInteger(maximum) && maximum >= 0 ? maximum : 4,
     show_legend:config.show_legend !== false,
     daily_briefing:typeof config.daily_briefing === "boolean" ? config.daily_briefing : undefined,
     appearance:normalizeAppearance(config.appearance, warnings),
@@ -857,8 +862,8 @@ ${decorated ? '</div>' : ''}
 <dialog id="other-calendars" aria-labelledby="other-calendars-title">
   <h2 id="other-calendars-title">Other Calendars</h2>
   <div class="calendar-filter-actions">
-    <button type="button" class="action-button" id="select-other-calendars">Select All</button>
-    <button type="button" class="action-button" id="clear-other-calendars">Clear All</button>
+    <button type="button" class="action-button" id="show-all-calendars">Show All Calendars</button>
+    <button type="button" class="action-button" id="hide-all-calendars">Hide All Calendars</button>
   </div>
   <div id="other-calendar-list"></div>
   <form method="dialog"><button class="action-button">Done</button></form>
@@ -1931,7 +1936,8 @@ function mount(root, host) {
   const otherList = document.getElementById('other-calendar-list');
   const create = tag => window.document.createElement(tag);
   const colors = new Map(host.config.calendars.map((id, index) => [id, calendarColor(host.config, id, index)]));
-  const pins = new Set(host.config.pinned_calendars ?? colors.keys());
+  const primaryOrder = (host.config.pinned_calendars ?? host.config.calendars).slice(0, host.config.calendar_legend_max);
+  const pins = new Set(primaryOrder);
   const hiddenCalendars = host.hiddenCalendars;
   let isolatedCalendar = null;
   let legacyFilter = host.config.pinned_calendars === undefined && !hiddenCalendars.size;
@@ -2020,16 +2026,18 @@ function mount(root, host) {
     updateBriefings();
   }
 
-  function setOverflowVisibility(visible) {
+  function setAllCalendarVisibility(visible) {
     legacyFilter = false;
-    for (const {id} of overflow) setCalendarVisibility(id, visible);
+    for (const {id} of legendItems) setCalendarVisibility(id, visible);
     applyCalendarFilter();
   }
 
-  document.getElementById('select-other-calendars').onclick = () => setOverflowVisibility(true);
-  document.getElementById('clear-other-calendars').onclick = () => setOverflowVisibility(false);
+  document.getElementById('show-all-calendars').onclick = () => setAllCalendarVisibility(true);
+  document.getElementById('hide-all-calendars').onclick = () => setAllCalendarVisibility(false);
 
-  const candidates = legendItems.filter(({id}) => pins.has(id));
+  const itemsById = new Map(legendItems.map(item => [item.id, item]));
+  const candidates = primaryOrder.map(id => itemsById.get(id));
+  for (const {item} of candidates) legend.append(item);
   let lastLegendWidth;
   function layoutLegend() {
     if (legend.hidden) return;
@@ -3351,14 +3359,25 @@ class FamilyHubLiveEditor extends HTMLElement {
         const hint = document.createElement('small');
         hint.textContent = inherited
           ? 'Manage these calendars in Family Hub → Configure → Calendars. Pins and color overrides apply to this dashboard.'
-          : 'Pin four or five calendars for quick access. All calendars can still show events.';
+          : 'Pin and order the calendars you want to see first. All calendars can still show events.';
         const visibilityLabel = document.createElement('label');
         const visibility = document.createElement('input');
         visibility.type = 'checkbox';
         visibility.checked = normalized.show_legend;
         visibility.onchange = () => save('show_legend', visibility.checked);
         visibilityLabel.append(visibility, ' Show calendar legend');
-        section.append(visibilityLabel, document.createElement('br'), hint);
+        const maximumLabel = document.createElement('label');
+        const maximum = document.createElement('input');
+        maximum.type = 'number';
+        maximum.min = '0';
+        maximum.step = '1';
+        maximum.required = true;
+        maximum.value = normalized.calendar_legend_max;
+        maximum.onchange = () => {
+          if (maximum.reportValidity()) save('calendar_legend_max', maximum.valueAsNumber);
+        };
+        maximumLabel.append('Maximum primary calendars ', maximum);
+        section.append(visibilityLabel, document.createElement('br'), maximumLabel, document.createElement('br'), hint);
       }
       for (const [index, entry] of selected.entries()) {
         const id = typeof entry === 'string' ? entry : entry.entity;
@@ -3396,6 +3415,20 @@ class FamilyHubLiveEditor extends HTMLElement {
             ? [...pinned, id] : pinned.filter(calendar => calendar !== id));
           pinLabel.append(pin, ' Pin to legend');
           row.append(' ',picker,' ',pinLabel);
+          if (pin.checked) {
+            const positionLabel = document.createElement('label');
+            const position = document.createElement('select');
+            pinned.forEach((_, positionIndex) => position.add(new Option(positionIndex + 1, positionIndex)));
+            position.value = pinned.indexOf(id);
+            position.setAttribute('aria-label', 'Legend position for '+name);
+            position.onchange = () => {
+              const order = pinned.filter(calendar => calendar !== id);
+              order.splice(Number(position.value), 0, id);
+              save('pinned_calendars', order);
+            };
+            positionLabel.append(' Legend position ', position);
+            row.append(positionLabel);
+          }
         }
         section.append(row);
         if (key === 'actions') {

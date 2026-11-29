@@ -220,13 +220,13 @@ test('calendar legend fits one row and keeps every calendar reachable as the car
     assert.ok(await legend.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
     assert.equal((await legend.boundingBox()).height, 44);
   };
-  for (const count of [1,4,5,10,15]) {
+  for (const count of [1,4,5,6,15]) {
     await configure(count, 'all');
-    assert.equal(await pins.count(), count);
+    assert.equal(await pins.count(), Math.min(4,count));
     await assertReachable(count);
   }
   await configure(15, 'legacy');
-  assert.equal(await pins.count(), 15);
+  assert.equal(await pins.count(), 4);
   await assertReachable(15);
   await configure(15, 'all');
   await page.setViewportSize({width:390,height:844});
@@ -234,13 +234,13 @@ test('calendar legend fits one row and keeps every calendar reachable as the car
   assert.ok(await pins.count() < 15);
   await assertReachable(15);
   await page.setViewportSize({width:1366,height:768});
-  await other.waitFor({state:'hidden'});
+  await other.waitFor();
   await assertReachable(15);
   await configure(10, 'none');
   assert.equal(await pins.count(), 0);
   await assertReachable(10);
   await configure(15, 'mixed');
-  assert.equal(await pins.count(), 5);
+  assert.equal(await pins.count(), 4);
   await assertReachable(15);
   assert.deepEqual(errors, []);
 });
@@ -259,7 +259,7 @@ test('legend and modal filter the same events and the editor saves pins across r
   const libraryEvent = page.locator('#month-grid .event').filter({hasText:'Return library books'});
   await familyEvent.waitFor();
   await libraryEvent.waitFor();
-  assert.equal(await other.textContent(), 'Other (10/10)');
+  assert.equal(await other.textContent(), 'Other (11/11)');
   if (process.env.LEGEND_SCREENSHOTS) {
     await page.screenshot({path:join(process.env.LEGEND_SCREENSHOTS, 'calendar-legend-wall.png')});
   }
@@ -267,19 +267,37 @@ test('legend and modal filter the same events and the editor saves pins across r
   const library = dialog.getByRole('checkbox', {name:'Library', exact:true});
   await library.uncheck();
   await libraryEvent.waitFor({state:'detached'});
-  assert.equal(await other.textContent(), 'Other (9/10)');
-  await dialog.getByRole('button', {name:'Clear All'}).tap();
+  assert.equal(await other.textContent(), 'Other (10/11)');
+  await dialog.getByRole('button', {name:'Hide All Calendars'}).tap();
   assert.equal(await dialog.locator('label:not([hidden]) input:checked').count(), 0);
-  assert.equal(await other.textContent(), 'Other (0/10)');
-  assert.equal(await familyEvent.count(), 1);
-  await dialog.getByRole('button', {name:'Select All'}).tap();
+  assert.equal(await other.textContent(), 'Other (0/11)');
+  assert.equal(await familyEvent.count(), 0);
+  await dialog.getByRole('button', {name:'Show All Calendars'}).tap();
   await libraryEvent.waitFor();
   await dialog.getByRole('button', {name:'Done'}).tap();
   await family.tap();
   await familyEvent.waitFor({state:'detached'});
   assert.equal(await libraryEvent.count(), 1);
+  await page.locator('#week-view').click();
+  assert.equal(await family.getAttribute('aria-pressed'), 'false');
+  await page.locator('#month-view').click();
+  assert.equal(await familyEvent.count(), 0);
   await family.tap();
   await familyEvent.waitFor();
+  await page.locator('#calendar-settings summary').tap();
+  const max = page.getByRole('spinbutton', {name:'Maximum primary calendars'});
+  await max.fill('5');
+  await max.dispatchEvent('change');
+  await page.getByRole('combobox', {name:'Legend position for Family'}).evaluate(select => {
+    select.value = '1';
+    select.dispatchEvent(new Event('change',{bubbles:true}));
+  });
+  const ordered = legend.locator('button:has(.legend-label):visible');
+  assert.equal(await ordered.nth(1).textContent(), 'Family');
+  await page.reload();
+  await familyEvent.waitFor();
+  assert.equal(await ordered.count(), 5);
+  assert.equal(await ordered.nth(1).textContent(), 'Family');
   await page.locator('#calendar-settings summary').tap();
   await page.getByRole('checkbox', {name:'Pin Family to legend',exact:true}).uncheck();
   assert.equal(await family.count(), 0);
@@ -290,7 +308,7 @@ test('legend and modal filter the same events and the editor saves pins across r
   assert.equal(await other.textContent(), 'Other (11/11)');
   await page.locator('#theme').tap();
   await page.setViewportSize({width:390,height:844});
-  await other.tap();
+  await other.press('Enter');
   assert.ok(await dialog.getByRole('checkbox', {name:'Family',exact:true}).isChecked());
   const surface = await dialog.evaluate(node => getComputedStyle(node).backgroundColor);
   assert.equal(surface, 'rgb(32, 41, 56)');
