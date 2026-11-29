@@ -432,6 +432,22 @@ small,.muted{color:#627083}.notice{padding:10px 14px;background:#e6f3ff;border-r
 .profile-form {display:grid;gap:8px;border:1px solid var(--fh-border);border-radius:8px;padding:10px;margin:8px 0}
 .profile-form label {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .profile-form :is(input,select,textarea) {max-width:100%;font:inherit}
+.profile-settings {display:grid;gap:12px}
+.profile-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:12px}
+.profile-settings .profile-fields label {display:grid;align-content:start;gap:5px;min-width:0}
+.profile-settings :is(input:not([type=checkbox]),select) {
+  box-sizing:border-box;width:100%;min-height:44px;padding:8px;border:1px solid var(--fh-border);
+  border-radius:6px;background:var(--fh-surface);color:inherit
+}
+.profile-settings input[type=color] {padding:4px;cursor:pointer}
+.profile-avatar-fields:not([hidden]) {display:contents}
+.profile-settings > .action-button {justify-self:start}
+.profile-settings label:has(input[type=checkbox]) {min-height:44px}
+#profile-body .profile-settings details {margin:0;padding-block-start:4px;border-top:1px solid var(--fh-border)}
+#profile-body .profile-entry {padding:4px 8px;border-block-end:1px solid var(--fh-border)}
+#profile-body .profile-entry > summary {min-height:44px;box-sizing:border-box;overflow-wrap:anywhere}
+.profile-entry .profile-identity {margin-inline:4px 6px}
+.profile-role {margin-inline-start:6px;font-size:.875em;color:var(--secondary-text-color,inherit)}
 @container (max-width:410px) {.profile-row {grid-template-columns:minmax(0,1fr)}.profile-row .action-button {justify-self:start}}
 .block-avatar {
   --hair:#403027;--skin:#e3af84;
@@ -1380,8 +1396,8 @@ function mountProfiles(root, host) {
       ${({chores,rewards,activity})[tab]()}</section>`;
   }
 
-  const fields = (operation, value, content, caption = 'Save') =>
-    `<form class="profile-form" data-operation="${operation}" data-key="${escapeText(value || '')}">${content}<button class="action-button">${caption}</button></form>`;
+  const fields = (operation, value, content, caption = 'Save', layout = '') =>
+    `<form class="profile-form ${layout}" data-operation="${operation}" data-key="${escapeText(value || '')}">${content}<button class="action-button">${caption}</button></form>`;
   const input = (name, title, value = '', type = 'text', extra = '') =>
     `<label>${title}<input name="${name}" type="${type}" value="${escapeText(value)}" ${extra}></label>`;
   const select = (name, title, values, value) =>
@@ -1417,20 +1433,44 @@ function mountProfiles(root, host) {
       !kioskUsers.length ? 'Add an active, non-admin Home Assistant user to use as the shared display account.' : '';
     const staleKiosk = kioskUsers && savedKiosk && !kioskUsers.some(user => user.id === savedKiosk);
     const profileForm = (profile = {}) => {
-      const pet = profile.role === 'pet';
+      const role = profile.role || 'parent';
+      const pet = role === 'pet';
+      const todoOptions = [['','None'], ...Object.keys(host.hass.states).filter(id => id.startsWith('todo.')).map(id =>
+        [id,host.hass.states[id].attributes.friendly_name || id])];
+      if (profile.todo_entity && !todoOptions.some(([id]) => id === profile.todo_entity)) {
+        todoOptions.push([profile.todo_entity,profile.todo_entity]);
+      }
+      const linkedAccounts = userOptions();
+      if (profile.ha_user_id && !linkedAccounts.some(([id]) => id === profile.ha_user_id)) {
+        linkedAccounts.push([profile.ha_user_id,'Previously linked account']);
+      }
+      const roleField = profile.id ? `<input type="hidden" name="role" value="${escapeText(role)}">` :
+        select('role','Profile type',Object.entries(names).slice(0,3),role);
       return fields('save_profile',profile.id,
-        input('name','Name',profile.name,'text','maxlength="240" required') +
-        (profile.id ? `<input type="hidden" name="role" value="${escapeText(profile.role)}">` :
-          select('role','Role',Object.entries(names).slice(0,3),profile.role)) +
-        `<div data-pet-fields ${pet ? '' : 'hidden'}>${select('species','Pet type',Object.entries(petSpecies),profile.species || 'other')}
-        ${select('pet_avatar','Pet avatar',petAvatars,profile.avatar || 'pet')}</div>` +
-        `<div data-human-fields ${pet ? 'hidden' : ''}>${select('avatar','Avatar',[...humanAvatars,'pet'].map(key => [key,names[key]]),profile.avatar)}
-        ${select('todo_entity','Parent to-do list',[['','None'], ...Object.keys(host.hass.states).filter(id => id.startsWith('todo.')).map(id =>
-          [id,host.hass.states[id].attributes.friendly_name || id])], profile.todo_entity || '')}</div>` +
-        select('ha_user_id','Linked Home Assistant account',userOptions(),profile.ha_user_id || '') +
-        input('color','Color',profile.color || '#9acdf5','color') +
-        input('icon','Custom icon (optional)',profile.icon || '','text','placeholder="mdi:paw" pattern="mdi:[a-z0-9-]{1,64}"') +
-        `<label><input name="enabled" type="checkbox" ${profile.enabled !== false ? 'checked' : ''}> Active (clear to archive)</label>`);
+        `<div class="profile-fields">${input('name','Name',profile.name,'text','maxlength="240" required autocomplete="off"')}
+          ${roleField}
+        </div>
+        <div class="profile-fields">
+          <div class="profile-avatar-fields" data-pet-fields ${pet ? '' : 'hidden'}>
+            ${select('species','Pet type',Object.entries(petSpecies),profile.species || 'other')}
+            ${select('pet_avatar','Avatar',petAvatars,profile.avatar || 'pet')}
+          </div>
+          <div class="profile-avatar-fields" data-human-fields ${pet ? 'hidden' : ''}>
+            ${select('avatar','Avatar',[...humanAvatars,...(profile.avatar === 'pet' ? ['pet'] : [])]
+              .map(key => [key,names[key]]),profile.avatar)}
+          </div>
+          ${input('color','Profile color',profile.color || '#9acdf5','color')}
+        </div>
+        <details data-disclosure="profile-options:${escapeText(profile.id || 'new')}"><summary>More options</summary>
+          <div class="profile-fields">
+            ${input('icon','Custom icon',profile.icon || '','text','placeholder="mdi:account" pattern="mdi:[a-z0-9-]{1,64}"')}
+            ${select('ha_user_id','Linked Home Assistant account',linkedAccounts,profile.ha_user_id || '')}
+          </div>
+          <div data-adult-fields ${role === 'parent' ? '' : 'hidden'}><div class="profile-fields">
+            ${select('todo_entity','To-do list',todoOptions,profile.todo_entity || '')}
+          </div></div>
+          ${profile.id ? `<label><input name="archived" type="checkbox" ${profile.enabled === false ? 'checked' : ''}> Archive profile</label>` : ''}
+        </details>`, profile.id ? 'Save profile' : 'Create profile', 'profile-settings');
     };
     const choreForm = (chore = {}) => {
       const pet = Boolean(chore.subject_profile_id);
@@ -1474,14 +1514,22 @@ function mountProfiles(root, host) {
       <details><summary>Profiles and shared display</summary>
         ${kioskMessage ? `<p class="muted">${kioskMessage}</p>` : ''}
         ${staleKiosk ? '<p>The saved shared display account is no longer eligible. Choose another account or save None to clear it.</p>' : ''}
-        ${kioskUsers ? fields('set_kiosk','',select('user_id','Shared display account',kioskOptions,savedKiosk)) : ''}
-        ${state.profiles.map(profile => `<details><summary>${escapeText(profile.name)}${profile.enabled ? '' : ' · Archived'}</summary>${profileForm(profile)}
-          ${profile.role === 'child' ? fields('pause_requests',profile.id,
-            input('until','Pause requests until',profile.paused_until ? localDate(profile.paused_until) : '', 'datetime-local'),'Save pause') +
-            button('resume','Resume reward requests',profile.id) +
-            fields('adjust',profile.id,input('delta','Coin adjustment',0,'number','min="-9999" max="9999" required') +
-              input('reason','Reason','','text','maxlength="240" required'),'Adjust coins') : ''}</details>`).join('')}
-        <details><summary>Add profile</summary>${profileForm()}</details></details>
+        ${kioskUsers ? fields('set_kiosk','',`<div class="profile-fields">${select('user_id','Shared display account',kioskOptions,savedKiosk)}</div>`,
+          'Save shared display','profile-settings') : ''}
+        <details class="profile-entry" data-disclosure="new-profile"><summary>Add profile</summary>${profileForm()}</details>
+        ${state.profiles.map(profile => `<details class="profile-entry" data-disclosure="profile:${escapeText(profile.id)}">
+          <summary>${profileIdentity(profile)}${escapeText(profile.name)}
+            <span class="profile-role">${names[profile.role]}${profile.enabled ? '' : ' · Archived'}</span></summary>
+          ${profileForm(profile)}
+          ${profile.role === 'child' ? `<details data-disclosure="profile-coins:${escapeText(profile.id)}"><summary>Coins and reward requests</summary>
+            ${fields('pause_requests',profile.id,
+              `<div class="profile-fields">${input('until','Pause requests until',profile.paused_until ? localDate(profile.paused_until) : '', 'datetime-local')}</div>`,
+              'Save pause','profile-settings')}
+            ${profile.paused_until > Date.now()/1000 ? button('resume','Resume reward requests',profile.id) : ''}
+            ${fields('adjust',profile.id,`<div class="profile-fields">
+              ${input('delta','Coin adjustment',0,'number','min="-9999" max="9999" required')}
+              ${input('reason','Reason','','text','maxlength="240" required')}</div>`,'Adjust coins','profile-settings')}</details>` : ''}
+        </details>`).join('')}</details>
       <details><summary>Chores</summary>${state.chores.map(chore => {
         const available = Object.entries(chore.availability || {}).filter(([,entry]) => entry.status === 'available').map(([id]) => id);
         const awardOptions = state.profiles.filter(profile => available.includes(profile.id)).map(profile =>
@@ -1617,11 +1665,12 @@ function mountProfiles(root, host) {
 
   function drawPreservingDetails() {
     const details = [...body.querySelectorAll('details')];
-    const expanded = details.map(item => [item.firstElementChild.textContent, item.open]);
+    const disclosure = item => item.dataset.disclosure || item.firstElementChild.textContent;
+    const expanded = details.map(item => [disclosure(item), item.open]);
     draw();
     const remaining = [...expanded];
     for (const item of body.querySelectorAll('details')) {
-      const index = remaining.findIndex(([title]) => title === item.firstElementChild.textContent);
+      const index = remaining.findIndex(([title]) => title === disclosure(item));
       if (index >= 0) item.open = remaining.splice(index,1)[0][1];
     }
   }
@@ -1719,6 +1768,7 @@ function mountProfiles(root, host) {
       const pet = box.value === 'pet';
       box.form.querySelector('[data-pet-fields]').hidden = !pet;
       box.form.querySelector('[data-human-fields]').hidden = pet;
+      box.form.querySelector('[data-adult-fields]').hidden = box.value !== 'parent';
       return;
     }
     if (box.form?.dataset.operation === 'save_chore') {
@@ -1782,12 +1832,14 @@ function mountProfiles(root, host) {
     if (form.dataset.key) data[['save_profile','pause_requests','adjust'].includes(op) ? 'profile_id' : 'item_id'] = form.dataset.key;
     for (const field of ['coins','delta']) if (field in data) data[field] = Number(data[field]);
     if (op === 'save_profile') {
-      data.enabled = form.elements.enabled.checked;
+      data.enabled = !form.elements.archived?.checked;
+      delete data.archived;
       if (data.role === 'pet') {
         data.avatar = data.pet_avatar;
         delete data.todo_entity;
       } else {
         delete data.species;
+        if (data.role === 'child' && !form.dataset.key) delete data.todo_entity;
       }
       delete data.pet_avatar;
       for (const key of ['ha_user_id','todo_entity','icon']) if (!data[key]) delete data[key];

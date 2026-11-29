@@ -582,6 +582,7 @@ test('shared display settings filter account choices without changing profile li
       await profiles.getByText(/Add an active, non-admin Home Assistant user/).waitFor();
     }
     await profiles.getByText('Add profile',{exact:true}).click();
+    await profiles.getByText('More options',{exact:true}).click();
     const profileLink = profiles.locator('select[name=ha_user_id]:visible');
     assert.deepEqual(await profileLink.locator('option').allTextContents(), ['None','Demo administrator','Shared display']);
   }

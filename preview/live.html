@@ -190,11 +190,11 @@
 
   function previewTasks({op,data}) {
     if (op && !previewAdmin && !['submit','request'].includes(op)) throw new Error('Switch to the simulated admin session.');
-    if (op === 'save_profile' && data.role === 'pet') {
+    if (op === 'save_profile') {
       const {profile_id,...values} = data;
       const profile = familyTasks.profiles.find(item => item.id === profile_id);
       if (profile) Object.assign(profile,values);
-      else familyTasks.profiles.push({id:crypto.randomUUID(),...values});
+      else familyTasks.profiles.push({id:crypto.randomUUID(),...(values.role === 'child' ? {coins:0} : {}),...values});
     } else if (op === 'save_chore') {
       const {item_id,...values} = data;
       const chore = familyTasks.chores.find(item => item.id === item_id);

@@ -1037,6 +1037,70 @@ test('Approve all confirms and sends each pending claim ID', async t => {
   assert.equal(find('[data-claim-approvals] [data-action=reopen]'),null);
 });
 
+test('Profile forms show role-specific fields and keep advanced options out of the main form', async t => {
+  const profiles = [
+    {id:'alex',name:'Alex',role:'child',avatar:'girl',color:'#9acdf5',enabled:true,coins:5},
+  ];
+  const state = {profiles,chores:[],history:{},catalog:[],requests:[],parent:true};
+  const saves = [];
+  const {window,find} = setup(t,{profiles:true},{
+    user:{id:'admin',is_admin:true},
+    async callWS(message) {
+      if (message.type === 'family_hub/list_users') return {users:[{id:'linked',name:'Linked account'}]};
+      if (message.type === 'family_hub/dashboard_tasks/kiosk_users') return {users:[]};
+      if (message.op === 'save_profile') {
+        const data = JSON.parse(JSON.stringify(message.data));
+        saves.push(data);
+        if (data.profile_id) Object.assign(profiles[0],data);
+      }
+      return structuredClone(state);
+    }
+  });
+  window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  await tick();
+  find('[data-action=settings]').click();
+  await tick();
+  const create = find('[data-disclosure="new-profile"] form');
+  create.closest('details').open = true;
+  assert.equal(create.elements.role.value,'parent');
+  assert.equal(create.querySelector('[data-adult-fields]').hidden,false);
+  assert.equal(create.querySelector('details').open,false);
+  assert.equal(create.querySelector('[data-pet-fields]').hidden,true);
+  const setRole = role => {
+    create.elements.role.value = role;
+    create.elements.role.dispatchEvent(new window.Event('change',{bubbles:true}));
+  };
+  setRole('child');
+  assert.equal(create.querySelector('[data-adult-fields]').hidden,true);
+  assert.equal(create.querySelector('[data-human-fields]').hidden,false);
+  setRole('pet');
+  assert.equal(create.querySelector('[data-human-fields]').hidden,true);
+  assert.equal(create.querySelector('[data-pet-fields]').hidden,false);
+  create.elements.name.value = 'Scout';
+  create.elements.species.value = 'dog';
+  create.elements.pet_avatar.value = 'dog';
+  create.querySelector('details').open = true;
+  create.elements.ha_user_id.value = 'linked';
+  create.requestSubmit();
+  await tick();
+  assert.deepEqual(saves[0],{name:'Scout',role:'pet',species:'dog',color:'#9acdf5',
+    avatar:'dog',ha_user_id:'linked',enabled:true});
+
+  const entry = () => find('[data-disclosure="profile:alex"]');
+  entry().open = true;
+  const form = entry().querySelector('form');
+  assert.equal(entry().querySelector('[data-disclosure="profile-coins:alex"]').open,false);
+  form.querySelector('details').open = true;
+  form.elements.name.value = 'Alexandra';
+  form.elements.archived.checked = true;
+  form.requestSubmit();
+  await tick();
+  assert.equal(saves[1].enabled,false);
+  assert.equal(saves[1].role,'child');
+  assert.equal(entry().open,true);
+  assert.match(entry().firstElementChild.textContent,/Alexandra.*Archived/s);
+});
+
 test('integration calendars supply display order, names and colors while YAML can override them', async t => {
   const {card, root, calls} = setup(t, {}, {
     calendarSettings:true,
