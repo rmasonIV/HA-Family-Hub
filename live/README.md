@@ -41,7 +41,9 @@ Google Calendar, Remote Calendar, Mealie Dinner and sports ICS calendars all use
 | `show_legend` | `true` | Show the calendar legend and its overflow control. |
 | `daily_briefing` | Integration setting | Set to `false` to hide AI Briefing on this card. Set to `true` to show status even before setup or to use an existing YAML package. |
 | `weather_entity` | Off | A `weather.*` entity supporting daily forecasts. Select **None** or omit the key to turn calendar weather off. |
-| `default_view` | `week` | Initial calendar view. Use `week`, `month` for the full grid, or `month_details` to open Month with today’s details visible. |
+| `default_view` | `month` | Initial view. Use `week`, `month_details` for Month with today’s details open, or `kitchen` when Kitchen is enabled. |
+| `kitchen` | `false` | Show Kitchen beside Week and Month. |
+| `kitchen_school_lunch` | `false` | Show the first available school menu from today through the next six days in Kitchen. |
 | `week_start` | `monday` | First column in both views. Choose `monday` or `sunday`. |
 | `actions` | Empty list | Up to four unique supported entity IDs. Actions support lights, switches, input booleans, scripts, buttons, input buttons, covers, and climate entities. Covers only offer opening from the closed state and ask for confirmation. |
 | `action_appearance` | Domain icon and theme fill | Map action IDs to an optional `name`, `icon`, `off_color`, and `on_color`. Use `off_color` for actions other than toggles. |
@@ -208,6 +210,22 @@ The [local demo](../preview/live.html?profiles&lunch) starts as a fictional kios
 
 Family Tasks uses the integration’s reward storage and ledger code with a separate catalog and coin accounts. Existing standalone chores, rewards and balances stay in their original cards. Native to-do list access follows Home Assistant’s permissions for the linked entity.
 
+## Kitchen view
+
+In the Family Hub Live card editor, turn on **Startup defaults → Show Kitchen view**. The Kitchen button appears beside Week and Month. Configure the Mealie connection under **Family Hub Light → Configure → Mealie** and include its Dinner calendar on the card. A local Mealie browser URL and group allow recipe images and the **Open Mealie** shortcut.
+
+```yaml
+type: custom:family-hub-live
+kitchen: true
+kitchen_school_lunch: true
+# Optional. Month is the default.
+# default_view: kitchen
+```
+
+Kitchen shows tonight’s dinner and planned dinners for the next six days in Home Assistant’s time zone. Recipe-linked dinners use the shared read-only recipe dialog. Freeform entries appear by name. The school lunch option uses the existing School Lunch integration and can run independently of the Quick Widget and calendar day panels.
+
+The dashboard reads the Dinner calendar with the signed-in Home Assistant account. Mealie API credentials stay in Home Assistant. Images and shortcuts use the configured browser-reachable Mealie origin directly. For a LAN-only Mealie installation, use a dashboard device that can reach that LAN address. If an HTTPS dashboard blocks an HTTP image or an image fails to load, the dinner text and available recipe details still display. Kitchen uses the normal calendar refresh and the shared recipe cache.
+
 ## Mealie recipe details
 
 Install Home Assistant's Mealie integration, then open **Settings → Devices & services → Family Hub Light → Configure → Mealie**. Enable Mealie and select its Dinner calendar. Keep the same entity under `calendars` in the card editor or YAML. The setup checks that Home Assistant can read the meal plan with its existing credentials. Dashboard accounts need read access to that calendar. Reload the dashboard after changing the connection.
@@ -353,7 +371,7 @@ widgets:
 
 ## Screenshots and test data
 
-Open [the interactive preview](../preview/live.html) from a checkout to try the real card with fictional June 2026 data. The browser uses fake Home Assistant calendar, forecast, and state responses. Native Home Assistant icons and Quick Widget cards have lightweight stand-ins, so the captures verify the Live card layout and widget placement. The pre-existing Kitchen concept in the interactive preview is hidden during captures.
+Open [the interactive preview](../preview/live.html) from a checkout to try the real card with fictional June 2026 data. The browser uses fake Home Assistant calendar, forecast, and state responses. Native Home Assistant icons and Quick Widget cards have lightweight stand-ins, so the captures verify the Live card layout and widget placement. The Kitchen button is hidden during captures unless Kitchen is explicitly selected.
 
 From the repository root, install the pinned screenshot dependency and its Chromium build, then regenerate the seven preview images. Open the preview with `?briefing` to enable the fictional briefing fixture.
 
@@ -363,8 +381,8 @@ npm --prefix preview exec -- playwright install chromium
 npm run capture --prefix preview
 ```
 
-Open `preview/live.html` for a local demo with dark theme, the Kitchen mock-up, Tonight’s Dinner, recipe browsing, and a sample Add Event flow. Preview changes stay in the page. The harness checks Week and Month at desktop and phone widths, verifies the Mealie Dinner filter through a view switch, exercises current and future briefings, and writes PNGs to `images/live/`. The date, time zone, locale, viewport and device scale are fixed. Font rendering can differ by operating system. The harness opens a local file and blocks HTTP(S) requests.
+Open `preview/live.html` for a local demo with dark theme, the Kitchen view, Tonight’s Dinner, recipe browsing, and a sample Add Event flow. Preview changes stay in the page. The harness checks Week and Month at desktop and phone widths, verifies the Mealie Dinner filter through a view switch, exercises current and future briefings, and writes PNGs to `images/live/`. The date, time zone, locale, viewport and device scale are fixed. Font rendering can differ by operating system. The harness opens a local file and blocks HTTP(S) requests.
 
 With Home Assistant Core 2026.11 installed in a test environment, run `python tests/check_briefing_package.py` to exercise the package with a temporary Local Calendar, synthetic AI responses, and a restart. Install the Babel version listed in the integration manifest, then run `python -B -m unittest discover -s tests -p check_briefing_locale.py` to check the managed briefing's locale formatting.
 
-See the [Mealie assessment and Kitchen V1 proposal](KITCHEN_V1.md) for the next design review.
+Choose **Kitchen demo** to try the Kitchen view with a recipe, upcoming dinners, and school lunch. See the [Kitchen implementation and security notes](KITCHEN_V1.md).

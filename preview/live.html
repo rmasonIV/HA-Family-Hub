@@ -15,21 +15,6 @@
   #calendar-settings summary{cursor:pointer;width:fit-content}
   #calendar-settings fieldset{border:1px solid var(--divider-color,#cbd5e1);margin-block:8px}
   #calendar-settings label{display:inline-flex;align-items:center;min-height:44px}
-  #kitchen{width:min(460px,calc(100% - 32px));box-sizing:border-box;padding:20px;border:1px solid var(--divider-color,#cbd5e1);border-radius:14px;background:var(--ha-card-background,#fff);color:inherit}
-  #kitchen::backdrop{background:#11182788}
-  #kitchen header{padding:0;justify-content:space-between}
-  #kitchen h2,#kitchen h3{margin:0}
-  .preview-note{color:var(--secondary-text-color,#526079);font-size:.86rem}
-  .kitchen-tabs{display:flex;gap:8px;margin:16px 0}
-  #kitchen button{border:1px solid var(--divider-color,#cbd5e1);border-radius:8px;background:transparent;color:inherit;padding:8px 12px;font:inherit;cursor:pointer;min-height:40px}
-  #kitchen button[aria-pressed="true"]{background:color-mix(in srgb,var(--primary-color,#4a90e2) 25%,transparent)}
-  .meal-preview{border:1px solid var(--divider-color,#cbd5e1);border-radius:10px;padding:12px}
-  .meal-preview p{margin:6px 0 12px}
-  #groceries-form{display:flex;gap:8px}
-  #groceries-form input{min-width:0;flex:1;border:1px solid var(--divider-color,#cbd5e1);border-radius:8px;padding:8px;color:inherit;background:transparent;font:inherit}
-  #grocery-items{list-style:none;padding:0;margin:12px 0 0}
-  #grocery-items label{display:flex;gap:10px;align-items:center;padding:8px 0;min-height:24px;border-bottom:1px solid var(--divider-color,#cbd5e1)}
-  #grocery-items input:checked + span{text-decoration:line-through;color:var(--secondary-text-color,#526079)}
 </style>
 </head>
 <body>
@@ -40,6 +25,7 @@
   <a href="?managed-calendars">Integration calendars demo</a>
   <a href="?legend" id="legend-demo">Calendar legend demo</a>
   <a href="?lunch">School lunch demo</a>
+  <a href="?kitchen">Kitchen demo</a>
   <a href="?profiles&lunch">Family Tasks demo</a>
   <button type="button" id="preview-profile-session" hidden>Simulate admin session</button>
   <button type="button" id="startup" aria-pressed="false">Start collapsed</button>
@@ -48,33 +34,6 @@
   <summary>Preview card settings</summary>
 </details>
 <family-hub-live></family-hub-live>
-<dialog id="kitchen" aria-labelledby="kitchen-title">
-  <header>
-    <h2 id="kitchen-title">Kitchen</h2>
-    <form method="dialog"><button aria-label="Close Kitchen">×</button></form>
-  </header>
-  <p class="preview-note">Mealie preview with sample data. Changes stay in this preview.</p>
-  <div class="kitchen-tabs" role="group" aria-label="Kitchen section">
-    <button type="button" id="meals-tab" aria-controls="meals-panel" aria-pressed="true">Meals</button>
-    <button type="button" id="groceries-tab" aria-controls="groceries-panel" aria-pressed="false">Groceries</button>
-  </div>
-  <section id="meals-panel" aria-label="Meals">
-    <div class="meal-preview">
-      <h3>Tonight’s dinner</h3>
-      <p>Lemon chickpea bowls</p>
-      <details><summary>Open sample recipe</summary>
-        <p>Roast chickpeas with olive oil and paprika. Serve over rice with cucumber and a squeeze of lemon.</p>
-      </details>
-    </div>
-  </section>
-  <section id="groceries-panel" aria-label="Groceries" hidden>
-    <form id="groceries-form">
-      <input id="grocery-name" aria-label="New grocery item" placeholder="Add an item" required>
-      <button type="submit">Add</button>
-    </form>
-    <ul id="grocery-items" aria-label="Shopping list"></ul>
-  </section>
-</dialog>
 <script src="../custom_components/family_hub/card/family-hub-live.js"></script>
 <script>
   if (!customElements.get('ha-icon')) {
@@ -111,7 +70,7 @@
     document.querySelectorAll('body > header button, body > header span, body > header a').forEach(element => element.hidden = true);
   }
   const card = document.querySelector('family-hub-live');
-  const kitchen = document.querySelector('#kitchen');
+  const kitchenPreview = params.has('kitchen');
   const renderCard = () => {
     card.setConfig(config);
     if (capture) return;
@@ -121,41 +80,7 @@
     note.textContent = 'Preview only. Your text becomes the event title and the demo supplies a time.';
     dialog.querySelector('#assistant-request-label').before(note);
     dialog.querySelector('#assistant-request').placeholder = 'Example: Family bike ride';
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = 'Kitchen';
-    button.className = 'action-button';
-    button.setAttribute('aria-haspopup', 'dialog');
-    button.addEventListener('click', () => kitchen.showModal());
-    card.shadowRoot.querySelector('.view-toggle').after(button);
   };
-  for (const section of ['meals', 'groceries']) {
-    document.querySelector('#'+section+'-tab').addEventListener('click', () => {
-      for (const name of ['meals', 'groceries']) {
-        document.querySelector('#'+name+'-panel').hidden = name !== section;
-        document.querySelector('#'+name+'-tab').setAttribute('aria-pressed', String(name === section));
-      }
-    });
-  }
-  function addGrocery(name) {
-    const item = document.createElement('li');
-    const label = document.createElement('label');
-    const checkbox = document.createElement('input');
-    const text = document.createElement('span');
-    checkbox.type = 'checkbox';
-    text.textContent = name;
-    label.append(checkbox, text);
-    item.append(label);
-    document.querySelector('#grocery-items').append(item);
-  }
-  ['Lemons', 'Chickpeas', 'Cucumber'].forEach(addGrocery);
-  document.querySelector('#groceries-form').addEventListener('submit', event => {
-    event.preventDefault();
-    const field = document.querySelector('#grocery-name');
-    if (field.value.trim()) addGrocery(field.value.trim());
-    field.value = '';
-    field.focus();
-  });
   const state = (name, value, attributes = {}) => ({state:value, attributes:{friendly_name:name,...attributes}});
   const today = new Date('2026-06-10T17:00:00Z');
   Date.now = () => +today;
@@ -171,13 +96,17 @@
   };
   const dinner = 'Lemon chickpea bowls';
   const mealiePreview = !capture || params.has('mealie');
+  const dinnerEvents = params.has('empty-meals') ? [] : [
+    event(3,18,dinner,''), ...(mealiePreview ? [event(3,19,'Leftovers','')] : []),
+    ...(kitchenPreview ? [event(4,18,'Turkey taco bowls',''), event(6,18,'Lemon chicken and rice','')] : [])
+  ];
   let eventDraft;
   let draftSequence = 0;
   const briefingPreview = new URLSearchParams(location.search).has('briefing');
   const calendars = {
     'calendar.family':[event(0,18,'Dinner with friends','Home'),event(2,9,'Dentist appointment','Oak Dental'),event(5,11,'Family outing','Community park'),event(-2,16,'Board games','Home'),event(9,18,'Pasta night','Home'),event(13,10,'Park cleanup','Community park'),event(20,15,'Picnic','Lakeside park')],
     'calendar.school':[event(1,8,'Library day','School library'),event(3,17,'Team practice','Field 2'),event(4,19,'Movie night','School gym'),event(11,9,'Field trip','Science museum'),event(17,10,'Art show','School gym')],
-    'calendar.mealie_dinner': [event(3,18,dinner,''), ...(mealiePreview ? [event(3,19,'Leftovers','')] : [])],
+    'calendar.mealie_dinner': dinnerEvents,
   };
   const extraCalendars = legendPreview ? [
     ['appointments','Appointments','Dental cleaning'],
@@ -200,9 +129,11 @@
   const config = {
     daily_briefing:briefingPreview,
     appearance:{frame:params.get('frame'), seasonal_accent:params.get('seasonal_accent')},
-    type:'custom:family-hub-live',ribbon_default:capture ? 'collapsed' : 'expanded',default_view:capture ? 'month' : 'month_details',week_start:'sunday',weather_entity:'weather.home',
+    type:'custom:family-hub-live',ribbon_default:capture ? 'collapsed' : 'expanded',default_view:kitchenPreview ? 'kitchen' : capture ? 'month' : 'month_details',week_start:'sunday',weather_entity:'weather.home',
     mealie:mealiePreview ? undefined : {calendar:'calendar.mealie_dinner',config_entry_id:'demo-entry',url:'https://mealie.example.test',group:'family'},
     recipe_browser:mealiePreview,
+    kitchen:!capture || kitchenPreview,
+    kitchen_school_lunch:kitchenPreview,
     profiles:profilesPreview,
     ...(profilesPreview ? {pinned_calendars:['calendar.family','calendar.school']} : {}),
     school_lunch_day_panel:lunchPreview,
@@ -378,7 +309,9 @@
           : 'No events are scheduled on the briefing calendars.',generated_at:today.toISOString()}};
       }
       const operation = message.operation;
-      const recipe = {name:dinner, slug:'lemon-chickpea-bowls', total_time:'30 minutes'};
+      const recipe = {name:dinner, slug:'lemon-chickpea-bowls', total_time:'30 minutes',
+        ...(kitchenPreview ? {recipe_id:'sample-bowl', image:'demo', description:'Roasted chickpeas with cucumber and lemon over rice.'} : {})};
+      if (operation === 'settings' && params.has('mealie-unavailable')) return null;
       if (operation === 'settings') return {calendar:'calendar.mealie_dinner',
         url:'https://mealie.example.test',group:'family',browse:true};
       if (operation === 'search' || operation === 'favorites') return {items:[recipe]};
@@ -474,12 +407,18 @@
   new MutationObserver(() => {
     for (const link of card.shadowRoot.querySelectorAll('.meal-recipe a[href^="https://mealie.example.test/"]')) {
       link.href = sampleRecipe;
-      const image = document.createElement('img');
+      const existingImage = link.closest('.meal-recipe').querySelector('img');
+      const image = existingImage ?? document.createElement('img');
       image.alt = '';
       image.src = sampleImage;
-      link.before(image);
+      if (!existingImage) link.before(image);
     }
   }).observe(card.shadowRoot, {childList:true,subtree:true});
+  card.shadowRoot.addEventListener('click', event => {
+    if (!event.target.closest('#kitchen-mealie')) return;
+    event.preventDefault();
+    window.open(sampleRecipe,'_blank','noopener,noreferrer');
+  });
   document.querySelector('#theme').onclick = event => {
     event.currentTarget.setAttribute('aria-pressed', String(document.body.classList.toggle('dark')));
   };

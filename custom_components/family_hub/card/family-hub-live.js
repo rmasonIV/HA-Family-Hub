@@ -230,7 +230,9 @@ function normalizeConfig(input, warnings = []) {
     actions:list('actions', id => isEntityId(id) && Object.hasOwn(ACTIONS,domainOf(id)) && id, MAX_ITEMS),
     widgets:list('widgets', widgetKey, MAX_ITEMS),
     weather_entity:weatherEntity,
-    default_view:option('default_view', ['week','month','month_details']),
+    kitchen:config.kitchen === true,
+    kitchen_school_lunch:config.kitchen === true && config.kitchen_school_lunch === true,
+    default_view:option('default_view', ['month','week','month_details', ...(config.kitchen === true ? ['kitchen'] : [])]),
     week_start:option('week_start', ['monday','sunday']),
     ribbon_default:option('ribbon_default', ['expanded','collapsed']),
     widget_layout:option('widget_layout', ['grid','wide'])
@@ -650,7 +652,21 @@ small,.muted,.day-event summary .description-preview {color:var(--secondary-text
   border-inline-start:3px solid var(--event-color,#4a90e2);
 }
 .calendar-legend {display:flex;flex:1 1 0;contain:inline-size;gap:6px;padding:0;margin:0;min-inline-size:min(120px,100%);list-style:none;font-size:.85rem}
-.calendar-legend[hidden] {display:none}
+.calendar-legend[hidden],#kitchen-view[hidden],#kitchen [hidden]{display:none}
+.calendar-header.kitchen-active{justify-content:flex-end}
+.kitchen-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-block-end:12px}
+.kitchen-header h3,.kitchen-grid h4{margin:0}
+.kitchen-header a{display:inline-flex;align-items:center;min-height:44px}
+.kitchen-grid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:12px}
+.kitchen-grid section{border:1px solid var(--divider-color,#cbd5e1);border-radius:10px;padding:12px;overflow-wrap:anywhere}
+.kitchen-grid section + section{margin-block-start:12px}
+.kitchen-grid ul{padding-inline-start:1.25em;margin-block-end:0}
+.kitchen-grid li + li{margin-block-start:8px}
+#kitchen-dinner article{margin-block:12px}
+#kitchen-dinner article > strong{font-size:1.2rem}
+#kitchen-dinner .meal-recipe{flex-wrap:wrap}
+#kitchen-dinner .meal-recipe img{width:min(100%,320px);height:auto;aspect-ratio:16/10;object-fit:cover}
+@media(max-width:650px){.kitchen-grid{grid-template-columns:minmax(0,1fr)}}
 .calendar-legend > li {flex:none}
 .calendar-legend > li[hidden],#other-calendar-list label[hidden] {display:none}
 #other-calendars-button {padding-inline:8px;background:var(--fh-tint);font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -746,6 +762,7 @@ ${decorated ? `<div class="calendar-surround" data-frame="${frame}" data-seasona
   <div class="view-toggle" role="group" aria-label="Calendar view">
     <button class="action-button" id="week-view" type="button" aria-pressed="true">Week</button>
     <button class="action-button" id="month-view" type="button" aria-pressed="false">Month</button>
+    <button class="action-button" id="kitchen-view" type="button" aria-controls="kitchen" aria-pressed="false" hidden>Kitchen</button>
   </div>
 </div>
 <button class="action-button" id="assistant-open" type="button" hidden>Add event with Assistant</button>
@@ -766,6 +783,31 @@ ${decorated ? `<div class="calendar-surround" data-frame="${frame}" data-seasona
 </dialog>
 <p id="assistant-notice" role="status" hidden></p>
 <p class="muted" id="calendar-status" role="status"></p><p id="weather-status" class="muted" role="status" hidden></p>
+<section id="kitchen" aria-labelledby="kitchen-title" hidden>
+  <div class="kitchen-header">
+    <h3 id="kitchen-title">Kitchen</h3>
+    <a id="kitchen-mealie" target="_blank" rel="noopener noreferrer" hidden>Open Mealie ↗</a>
+  </div>
+  <p id="kitchen-status" class="muted" role="status" hidden></p>
+  <div class="kitchen-grid">
+    <section aria-labelledby="kitchen-dinner-title">
+      <h4 id="kitchen-dinner-title">Tonight’s dinner</h4>
+      <div id="kitchen-dinner"></div>
+    </section>
+    <div>
+      <section aria-labelledby="kitchen-upcoming-title">
+        <h4 id="kitchen-upcoming-title">Upcoming dinners</h4>
+        <div id="kitchen-upcoming"></div>
+      </section>
+      <section id="kitchen-lunch" aria-labelledby="kitchen-lunch-title" hidden>
+        <h4 id="kitchen-lunch-title">School lunch</h4>
+        <p class="lunch-date-title"></p>
+        <p class="lunch-empty muted">Menu unavailable.</p>
+        <ul class="lunch-items"></ul>
+      </section>
+    </div>
+  </div>
+</section>
 <div id="week">
   <div class="period-header">
     <h3 id="week-title" aria-live="polite"></h3>
@@ -1574,6 +1616,12 @@ function mount(root, host) {
   let weekStart = currentWeek();
   let weekDates = weekdays.map((_, index) => addDays(weekStart, index));
   let monthView = host.config.default_view !== 'week';
+  let kitchenView = host.config.default_view === 'kitchen';
+  let kitchenCoverage = '';
+  let kitchenCalendarFailed = false;
+  const kitchen = document.getElementById('kitchen');
+  const kitchenButton = document.getElementById('kitchen-view');
+  kitchenButton.hidden = !host.config.kitchen;
   let month = monthDate(today);
   let selectedDay = host.config.default_view === 'month_details' ? today.getUTCDate() : null;
   let calendarEvents = [];
@@ -1588,7 +1636,11 @@ function mount(root, host) {
     const pending = Promise.resolve().then(() => hass.callWS({
       type:'family_hub/mealie_read', operation:'settings'
     })).then(settings => {
-      if (mealieSetup !== pending || !host.config.calendars.includes(settings?.calendar)) return;
+      if (mealieSetup !== pending) return;
+      if (!host.config.calendars.includes(settings?.calendar)) {
+        renderKitchenMeals();
+        return;
+      }
       const links = settings.url ? normalizeMealie({
         ...settings, config_entry_id:'integration'
       }, host.config.calendars, []) : null;
@@ -1596,7 +1648,9 @@ function mount(root, host) {
         calendar:settings.calendar, base:links?.base, group:links?.group, browse:settings.browse === true
       };
       loadCalendar();
-    }).catch(() => {});
+    }).catch(() => {
+      if (mealieSetup === pending) renderKitchenMeals();
+    });
     mealieSetup = pending;
   }
 
@@ -1950,6 +2004,16 @@ function mount(root, host) {
     }
     loadCalendar();
   });
+  function mergeDateRanges(ranges) {
+    const merged = [];
+    for (const [from,to] of ranges.sort(([a],[b]) => a-b)) {
+      const previous = merged.at(-1);
+      if (!previous || from > previous[1]) merged.push([from,to]);
+      else if (to > previous[1]) previous[1] = to;
+    }
+    return merged;
+  }
+
   async function loadCalendar() {
     const current = ++request;
     const {hass, config} = host;
@@ -1979,6 +2043,8 @@ function mount(root, host) {
       weekDates = weekdays.map((_, index) => addDays(weekStart, index));
     }
     redrawCalendar();
+    if (kitchenCoverage !== dateKey(today)) renderKitchenMeals();
+    updateKitchenLunch();
     updateLunchClock();
     startWeather();
     if (!hass) return;
@@ -2007,10 +2073,16 @@ function mount(root, host) {
         return {...event, calendarId:id, start:endpoint(event.start), end, allDay};
       });
     }
+    const kitchenCalendar = kitchenView ? mealieSettings?.calendar : undefined;
+    const dinnerRanges = kitchenCalendar ? mergeDateRanges([...ranges,[newToday,addDays(newToday,7)]]) : ranges;
+    const requests = config.calendars.flatMap(id =>
+      (id === kitchenCalendar ? dinnerRanges : ranges).map(([from,to]) => ({
+        id, from, to, promise:loadEvents(id,from,to)
+      })));
     const includeDinner = mealieSettings && config.widgets.some(widget => widget.type === 'tonights-dinner') &&
-      !ranges.some(([from,to]) => today >= from && today < to);
+      !dinnerRanges.some(([from,to]) => today >= from && today < to);
     const [results, outside] = await Promise.all([
-      Promise.allSettled(config.calendars.flatMap(id => ranges.map(([from,to]) => loadEvents(id, from, to)))),
+      Promise.allSettled(requests.map(({promise}) => promise)),
       includeDinner ? loadEvents(mealieSettings.calendar, newToday, addDays(newToday,1))
         .then(events => ({day:dateKey(newToday), meals:events.filter(event =>
           event.start < time.midnight(addDays(newToday,1)) && event.end > time.midnight(newToday)
@@ -2018,12 +2090,20 @@ function mount(root, host) {
     ]);
     if (current !== request) return;
     dinnerOutsideView = outside;
+    const dinnerCalendar = mealieSettings?.calendar;
+    kitchenCoverage = dinnerCalendar && dinnerRanges.some(([from,to]) => from <= newToday && to >= addDays(newToday,7))
+      ? dateKey(newToday) : '';
+    kitchenCalendarFailed = results.some((result,index) => {
+      const {id,from,to} = requests[index];
+      return result.status === 'rejected' && id === dinnerCalendar && from < addDays(newToday,7) && to > newToday;
+    });
     calendarEvents = results.flatMap(result => result.status === 'fulfilled' ? result.value : [])
       .sort((a,b) => a.start-b.start);
     for (const event of calendarEvents) confirmedEvents.delete(eventKey(event));
     scheduleCalendarRefresh();
     calendarStatus.textContent = results.some(result => result.status === 'rejected') ? 'Some calendars could not load.' : '';
     redrawCalendar();
+    renderKitchenMeals();
     updateHouseholdWidgets();
   }
 
@@ -2197,6 +2277,7 @@ function mount(root, host) {
 
   function updateLunch() {
     updateLunchClock();
+    updateKitchenLunch();
     updateLunchDay(dayDetails, monthView && selectedDay !== null ? monthDate(month,0,selectedDay) : null);
     updateLunchDay(weekDetails, weekDetails.open ? weekDetailDate : null);
   }
@@ -2212,7 +2293,7 @@ function mount(root, host) {
   }
 
   function startLunchSubscription() {
-    if (!host.isConnected || !(lunchWidget || host.config.school_lunch_day_panel)) return;
+    if (!host.isConnected || !(lunchWidget || host.config.school_lunch_day_panel || host.config.kitchen_school_lunch)) return;
     const connection = host.hass?.connection;
     if (!connection?.subscribeMessage || lunchSubscription?.connection === connection) return;
     stopLunchSubscription();
@@ -2868,11 +2949,76 @@ function mount(root, host) {
     }
   }
 
+  function updateKitchenLunch() {
+    const section = document.getElementById('kitchen-lunch');
+    section.hidden = !host.config.kitchen_school_lunch || lunchMode === 'disabled';
+    if (section.hidden) return;
+    const todayKey = dateKey(today);
+    const limit = dateKey(addDays(today,6));
+    const day = [...lunchMenus.keys()].sort().find(key => key >= todayKey && key <= limit);
+    section.querySelector('.lunch-date-title').textContent = day ? lunchDateLabel(day) : '';
+    section.querySelector('.lunch-empty').textContent = lunchMode === 'loading' ? 'Loading menu…' : 'Menu unavailable.';
+    renderLunchItems(section, lunchMenus.get(day));
+  }
+
+  function renderKitchenMeals() {
+    if (!kitchenView) return;
+    const day = dateKey(today);
+    const status = document.getElementById('kitchen-status');
+    const dinner = document.getElementById('kitchen-dinner');
+    const upcoming = document.getElementById('kitchen-upcoming');
+    const link = document.getElementById('kitchen-mealie');
+    link.hidden = !mealieSettings?.base;
+    if (link.hidden) link.removeAttribute('href');
+    else link.href = mealieSettings.base.href;
+    status.textContent = !mealieSettings
+      ? 'Mealie unavailable. Configure Mealie in Family Hub Light and include its Dinner calendar on this card.'
+      : kitchenCoverage !== day ? 'Loading planned dinners…'
+      : kitchenCalendarFailed ? 'Some planned dinners could not load.' : '';
+    status.hidden = !status.textContent;
+    dinner.replaceChildren();
+    upcoming.replaceChildren();
+    if (kitchenCoverage !== day || !mealieSettings) return;
+
+    const {calendar} = mealieSettings;
+    const meals = dayEvents(today,calendar);
+    for (const meal of meals) {
+      const entry = window.document.createElement('article');
+      const title = window.document.createElement('strong');
+      title.textContent = meal.summary;
+      const recipe = window.document.createElement('div');
+      recipe.className = 'meal-recipe';
+      entry.append(title,recipe);
+      dinner.append(entry);
+    }
+    if (meals.length) enrichDinnerEvents(dinner,today);
+    else dinner.textContent = kitchenCalendarFailed ? 'Dinner could not be verified.' : 'No dinner planned today.';
+
+    const list = window.document.createElement('ul');
+    for (let offset = 1; offset < 7; offset++) {
+      const date = addDays(today,offset);
+      for (const meal of dayEvents(date,calendar)) {
+        const item = window.document.createElement('li');
+        item.textContent = `${lunchDateLabel(dateKey(date))} · ${meal.summary}`;
+        list.append(item);
+      }
+    }
+    if (list.childElementCount) upcoming.append(list);
+    else upcoming.textContent = kitchenCalendarFailed ? 'Upcoming dinners could not be verified.' : 'No dinners planned for the next six days.';
+  }
+
   function renderCalendar(refreshEvents = true) {
-    document.getElementById('week').hidden = monthView;
-    document.getElementById('month').hidden = !monthView;
-    document.getElementById('week-view').setAttribute('aria-pressed', String(!monthView));
-    document.getElementById('month-view').setAttribute('aria-pressed', String(monthView));
+    kitchen.hidden = !kitchenView;
+    legend.closest('.calendar-header').classList.toggle('kitchen-active', kitchenView);
+    legend.hidden = kitchenView || !host.config.show_legend || !legendItems.length;
+    calendarStatus.hidden = kitchenView;
+    document.getElementById('week').hidden = kitchenView || monthView;
+    document.getElementById('month').hidden = kitchenView || !monthView;
+    kitchenButton.setAttribute('aria-pressed', String(kitchenView));
+    document.getElementById('week-view').setAttribute('aria-pressed', String(!kitchenView && !monthView));
+    document.getElementById('month-view').setAttribute('aria-pressed', String(!kitchenView && monthView));
+    if (kitchenView) return;
+    layoutLegend();
     if (!monthView) {
       const label = weekLabel.formatRange(weekStart, weekDates[weekDates.length-1]);
       const title = document.getElementById('week-title');
@@ -2960,11 +3106,21 @@ function mount(root, host) {
       return;
     }
   });
+  kitchenButton.addEventListener('click', () => {
+    if (kitchenView) return;
+    kitchenView = true;
+    renderCalendar(false);
+    renderKitchenMeals();
+    updateKitchenLunch();
+    if (mealieSettings && (kitchenCoverage !== dateKey(today) || kitchenCalendarFailed)) loadCalendar();
+  });
   document.getElementById('week-view').addEventListener('click', () => {
+    kitchenView = false;
     monthView = false;
     renderCalendar();
   });
   document.getElementById('month-view').addEventListener('click', () => {
+    kitchenView = false;
     monthView = true;
     renderCalendar();
   });
@@ -3008,6 +3164,8 @@ function mount(root, host) {
     request++;
     mealieSetup = undefined;
     mealieSettings = host.config.mealie;
+    kitchenCoverage = '';
+    kitchenCalendarFailed = false;
     recipeCache.clear();
     recipeDetailsCache.clear();
     browseCache.clear();
@@ -3224,7 +3382,8 @@ class FamilyHubLiveEditor extends HTMLElement {
     defaultsHeading.textContent = 'Startup defaults';
     defaults.append(defaultsHeading);
     for (const [key, title, options] of [
-      ['default_view','Calendar opens in',{week:'Week',month:'Month',month_details:'Month with details'}],
+      ['default_view','Dashboard opens in',{week:'Week',month:'Month',month_details:'Month with details',
+        ...(normalized.kitchen ? {kitchen:'Kitchen'} : {})}],
       ['week_start','First day of week',{monday:'Monday',sunday:'Sunday'}],
       ['ribbon_default','Quick Actions opens',{expanded:'Expanded',collapsed:'Collapsed'}]
     ]) {
@@ -3245,6 +3404,18 @@ class FamilyHubLiveEditor extends HTMLElement {
     profilesToggle.onchange = () => save('profiles',profilesToggle.checked);
     profilesLabel.append(profilesToggle,' Show Profiles ribbon');
     defaults.append(profilesLabel);
+    for (const [key, title] of [['kitchen','Show Kitchen view'],['kitchen_school_lunch','Show school lunch in Kitchen']]) {
+      if (key === 'kitchen_school_lunch' && !normalized.kitchen) continue;
+      const label = document.createElement('label');
+      const toggle = document.createElement('input');
+      toggle.type = 'checkbox';
+      toggle.checked = normalized[key];
+      toggle.onchange = () => save(key,toggle.checked);
+      label.append(toggle,' '+title);
+      const row = document.createElement('p');
+      row.append(label);
+      defaults.append(row);
+    }
     this.append(defaults);
 
     const comfort = document.createElement('fieldset');
