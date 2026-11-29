@@ -545,3 +545,28 @@ test('pet care appears when reported and history filters preserve verification s
   await ribbon.getByRole('button',{name:'Scout',exact:true}).click();
   await profile.getByText(/Alex.*Verified/).first().waitFor();
 });
+
+test('shared display settings filter account choices without changing profile linking', async t => {
+  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const url = pathToFileURL(join(__dirname,'live.html'));
+  for (const empty of [false,true]) {
+    url.search = empty ? 'profiles&no-kiosk' : 'profiles';
+    await page.goto(url.href);
+    await page.getByRole('button',{name:'Simulate admin session'}).click();
+    await page.getByRole('button',{name:'Parent settings'}).click();
+    const profiles = page.locator('#profile-dialog');
+    await profiles.getByText('Profiles and shared display',{exact:true}).click();
+    const account = profiles.locator('select[name=user_id]');
+    assert.deepEqual(await account.locator('option').allTextContents(), empty ? ['None'] : ['None','Shared display']);
+    if (empty) {
+      assert.equal(await account.inputValue(), '');
+      await profiles.getByText(/saved shared display account is no longer eligible/).waitFor();
+      await profiles.getByText(/Add an active, non-admin Home Assistant user/).waitFor();
+    }
+    await profiles.getByText('Add profile',{exact:true}).click();
+    const profileLink = profiles.locator('select[name=ha_user_id]:visible');
+    assert.deepEqual(await profileLink.locator('option').allTextContents(), ['None','Demo administrator','Shared display']);
+  }
+});

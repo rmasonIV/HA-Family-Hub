@@ -237,6 +237,7 @@
     }
     const result = structuredClone(familyTasks);
     result.parent = previewAdmin;
+    if (previewAdmin && params.has('no-kiosk')) result.kiosk_user = 'retired-display';
     for (const rows of Object.values(result.pet_care)) rows.sort((a,b) => b.at.localeCompare(a.at));
     result.profiles = result.profiles.filter(profile => previewAdmin || profile.role !== 'parent');
     return result;
@@ -297,8 +298,13 @@
         ].filter(row => Object.hasOwn(calendars, row.entity));
       }
       if (profilesPreview) {
+        if (message.type === 'family_hub/list_users') return {users:[
+          {id:'demo-admin',name:'Demo administrator'},{id:'demo-kiosk',name:'Shared display'}
+        ]};
+        if (message.type === 'family_hub/dashboard_tasks/kiosk_users') return {users:params.has('no-kiosk') ? [] : [
+          {id:'demo-kiosk',name:'Shared display'}
+        ]};
         if (message.type.startsWith('family_hub/dashboard_tasks/')) return previewTasks(message);
-        if (message.type === 'family_hub/list_users') return {users:[{id:'demo-kiosk',name:'Kitchen kiosk'}]};
         if (message.domain === 'todo') {
           if (!previewAdmin) throw new Error('This list is unavailable in the kiosk preview.');
           const {entity_id} = message.target;

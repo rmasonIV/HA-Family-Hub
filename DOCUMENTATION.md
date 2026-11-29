@@ -779,7 +779,7 @@ their source available.
 
 ### Pet profiles in Family Hub Live
 
-Enable the Profiles ribbon, then open **Parent settings → Profiles and kitchen touchscreen → Add profile** using a Home Assistant administrator account. Set **Role** to **Pet**, select **Dog**, **Cat**, or **Other**, and choose a name, color, and avatar. The default avatar follows the pet type. An optional Home Assistant `mdi:` icon overrides the avatar. Each pet has its own stable ID, so two pets can share a name.
+Enable the Profiles ribbon, then open **Parent settings → Profiles and shared display → Add profile** using a Home Assistant administrator account. Set **Role** to **Pet**, select **Dog**, **Cat**, or **Other**, and choose a name, color, and avatar. The default avatar follows the pet type. An optional Home Assistant `mdi:` icon overrides the avatar. Each pet has its own stable ID, so two pets can share a name.
 
 Select a pet in the ribbon to see its care summary and recent activity. Both sections start empty. This version establishes pet profiles and the optional chore subject reference. Chore completions do not populate pet history in this version.
 
