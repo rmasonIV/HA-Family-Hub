@@ -43,6 +43,7 @@ Google Calendar, Remote Calendar, Mealie Dinner and sports ICS calendars all use
 | `weather_entity` | Off | A `weather.*` entity supporting daily forecasts. Select **None** or omit the key to turn calendar weather off. |
 | `default_view` | `month` | Initial view. Use `week`, `month_details` for Month with today’s details open, or `kitchen` when Kitchen is enabled. |
 | `kitchen` | `false` | Show Kitchen beside Week and Month. |
+| `kitchen_mealie_link` | `true` | Show the Open Mealie shortcut in Kitchen when a Mealie URL is configured. |
 | `kitchen_school_lunch` | `false` | Show the first available school menu from today through the next six days in Kitchen. |
 | `week_start` | `monday` | First column in both views. Choose `monday` or `sunday`. |
 | `actions` | Empty list | Up to four unique supported entity IDs. Actions support lights, switches, input booleans, scripts, buttons, input buttons, covers, and climate entities. Covers only offer opening from the closed state and ask for confirmation. |
@@ -212,11 +213,12 @@ Family Tasks uses the integration’s reward storage and ledger code with a sepa
 
 ## Kitchen view
 
-In the Family Hub Live card editor, turn on **Startup defaults → Show Kitchen view**. The Kitchen button appears beside Week and Month. Configure the Mealie connection under **Family Hub Light → Configure → Mealie** and include its Dinner calendar on the card. A local Mealie browser URL and group allow recipe images and the **Open Mealie** shortcut.
+In the Family Hub Live card editor, turn on **Startup defaults → Show Kitchen view**. The Kitchen button appears beside Week and Month. Configure the Mealie connection under **Family Hub Light → Configure → Mealie** and include its Dinner calendar on the card. A local Mealie browser URL and group allow recipe images and the **Open Mealie** shortcut. Turn off **Show Open Mealie shortcut in Kitchen** to hide the shortcut while keeping dinner and recipe details available. The calendar Event Assistant appears in Week and Month when configured. Kitchen does not offer meal-plan editing.
 
 ```yaml
 type: custom:family-hub-live
 kitchen: true
+# kitchen_mealie_link: false  # Hide the Open Mealie shortcut.
 kitchen_school_lunch: true
 # Optional. Month is the default.
 # default_view: kitchen

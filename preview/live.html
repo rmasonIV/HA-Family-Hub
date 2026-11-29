@@ -134,6 +134,7 @@
     recipe_browser:mealiePreview,
     kitchen:!capture || kitchenPreview,
     kitchen_school_lunch:kitchenPreview,
+    kitchen_mealie_link:!params.has('hide-mealie-link'),
     profiles:profilesPreview,
     ...(profilesPreview ? {pinned_calendars:['calendar.family','calendar.school']} : {}),
     school_lunch_day_panel:lunchPreview,

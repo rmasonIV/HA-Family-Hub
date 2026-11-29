@@ -445,6 +445,14 @@ test('Kitchen uses the existing dinner, recipe and lunch data on wall and phone 
       assert.ok(await page.locator('#week-days').isVisible());
       await page.locator('#kitchen-view').tap();
       assert.ok(await kitchen.getByText(/Turkey taco bowls/).isVisible());
+      assert.equal(await page.locator('#assistant-open').isVisible(),false);
+      await page.locator('#month-view').tap();
+      await page.locator('#assistant-open').waitFor();
+      await page.locator('family-hub-live').evaluate(card =>
+        card.setConfig({...card.cardConfig,kitchen_mealie_link:false}));
+      await kitchen.getByText('Lemon chickpea bowls',{exact:true}).waitFor();
+      assert.equal(await kitchen.locator('#kitchen-mealie').isVisible(),false);
+      assert.ok(await kitchen.getByText(/Turkey taco bowls/).isVisible());
       assert.deepEqual(errors,[]);
     });
   }

@@ -231,6 +231,7 @@ function normalizeConfig(input, warnings = []) {
     widgets:list('widgets', widgetKey, MAX_ITEMS),
     weather_entity:weatherEntity,
     kitchen:config.kitchen === true,
+    kitchen_mealie_link:config.kitchen_mealie_link !== false,
     kitchen_school_lunch:config.kitchen === true && config.kitchen_school_lunch === true,
     default_view:option('default_view', ['month','week','month_details', ...(config.kitchen === true ? ['kitchen'] : [])]),
     week_start:option('week_start', ['monday','sunday']),
@@ -765,6 +766,7 @@ ${decorated ? `<div class="calendar-surround" data-frame="${frame}" data-seasona
     <button class="action-button" id="kitchen-view" type="button" aria-controls="kitchen" aria-pressed="false" hidden>Kitchen</button>
   </div>
 </div>
+<div id="calendar-assistant">
 <button class="action-button" id="assistant-open" type="button" hidden>Add event with Assistant</button>
 <dialog id="assistant-dialog" aria-labelledby="assistant-title">
   <h3 id="assistant-title">Add a calendar event</h3>
@@ -782,6 +784,7 @@ ${decorated ? `<div class="calendar-surround" data-frame="${frame}" data-seasona
   </div>
 </dialog>
 <p id="assistant-notice" role="status" hidden></p>
+</div>
 <p class="muted" id="calendar-status" role="status"></p><p id="weather-status" class="muted" role="status" hidden></p>
 <section id="kitchen" aria-labelledby="kitchen-title" hidden>
   <div class="kitchen-header">
@@ -2968,7 +2971,7 @@ function mount(root, host) {
     const dinner = document.getElementById('kitchen-dinner');
     const upcoming = document.getElementById('kitchen-upcoming');
     const link = document.getElementById('kitchen-mealie');
-    link.hidden = !mealieSettings?.base;
+    link.hidden = !host.config.kitchen_mealie_link || !mealieSettings?.base;
     if (link.hidden) link.removeAttribute('href');
     else link.href = mealieSettings.base.href;
     status.textContent = !mealieSettings
@@ -3009,6 +3012,7 @@ function mount(root, host) {
 
   function renderCalendar(refreshEvents = true) {
     kitchen.hidden = !kitchenView;
+    document.getElementById('calendar-assistant').hidden = kitchenView;
     legend.closest('.calendar-header').classList.toggle('kitchen-active', kitchenView);
     legend.hidden = kitchenView || !host.config.show_legend || !legendItems.length;
     calendarStatus.hidden = kitchenView;
@@ -3404,8 +3408,12 @@ class FamilyHubLiveEditor extends HTMLElement {
     profilesToggle.onchange = () => save('profiles',profilesToggle.checked);
     profilesLabel.append(profilesToggle,' Show Profiles ribbon');
     defaults.append(profilesLabel);
-    for (const [key, title] of [['kitchen','Show Kitchen view'],['kitchen_school_lunch','Show school lunch in Kitchen']]) {
-      if (key === 'kitchen_school_lunch' && !normalized.kitchen) continue;
+    for (const [key, title] of [
+      ['kitchen','Show Kitchen view'],
+      ['kitchen_mealie_link','Show Open Mealie shortcut in Kitchen'],
+      ['kitchen_school_lunch','Show school lunch in Kitchen']
+    ]) {
+      if (key !== 'kitchen' && !normalized.kitchen) continue;
       const label = document.createElement('label');
       const toggle = document.createElement('input');
       toggle.type = 'checkbox';
