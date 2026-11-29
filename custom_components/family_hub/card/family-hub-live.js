@@ -1248,7 +1248,7 @@ function mountProfiles(root, host) {
   const notice = root.getElementById('profile-notice');
   const label = root.getElementById('profile-dialog-title');
   const toggle = root.getElementById('profiles-toggle');
-  const money = (amount, prefix = '') => `<span class="profile-coins"><i aria-hidden="true"></i>${prefix}${amount} ${amount === 1 ? 'coin' : 'coins'}</span>`;
+  const money = (amount, prefix = '', suffix = '') => `<span class="profile-coins"><i aria-hidden="true"></i>${prefix}${amount} ${amount === 1 ? 'coin' : 'coins'}${suffix}</span>`;
   const button = (action, text, id = '') => `<button type="button" class="action-button" data-action="${action}" data-key="${escapeText(id)}">${text}</button>`;
   const names = {parent:'Adult', child:'Child', pet:'Pet', dad:'Dad', mom:'Mom', girl:'Girl', boy:'Boy'};
   const options = (items, selected) => items.map(([id, name]) =>
@@ -1390,7 +1390,7 @@ function mountProfiles(root, host) {
       const history = state.history[profile.id] || [];
       return history.length ? list(history.map(item => row(`<strong>${escapeText(item.title)}</strong><p>${time(item.at)}</p>`,status[item.status]))) : '<p>No chores completed yet.</p>';
     };
-    return `<section class="chore-quest" style="--profile-color:${profile.color}"><header><strong>${profileIdentity(profile)} Chore Quest</strong><span>${money(profile.coins)} available</span></header>
+    return `<section class="chore-quest" style="--profile-color:${profile.color}"><header><strong>${profileIdentity(profile)} Chore Quest</strong>${money(profile.coins,'',' available')}</header>
       <nav class="profile-nav" aria-label="Family Tasks section">${['chores','rewards','activity'].map(key =>
         `<button type="button" class="action-button" data-action="tab" data-key="${key}" aria-pressed="${tab === key}">${key[0].toUpperCase()+key.slice(1)}</button>`).join('')}</nav>
       ${({chores,rewards,activity})[tab]()}</section>`;

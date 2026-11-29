@@ -978,6 +978,7 @@ test('Chore cards use selected-profile availability independently of claim histo
   await tick();
   find('[data-action=profile][data-key=kendall]').click();
   await tick();
+  assert.equal(find('.chore-quest header .profile-coins').textContent,'1 coin available');
   assert.ok(find('[data-action=submit][data-key=laundry]'));
   assert.equal(find('[data-action=submit][data-key=bed]'), null);
   assert.match(find('#profile-body').textContent,/Next scheduled reset/);
