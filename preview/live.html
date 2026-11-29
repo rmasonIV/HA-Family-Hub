@@ -153,9 +153,9 @@
       {id:'cat',name:'Clover',role:'pet',avatar:'pet',species:'cat',color:'#aeb8e8'}
     ].map(profile => ({enabled:true,avatar:'dad',color:'#9acdf5',...profile})),
     chores:[
-      {id:'dishes',title:'Unload the dishwasher',icon:'mdi:dishwasher',expectation:'Put the clean dishes away.',coins:20},
+      {id:'dishes',title:'Unload the dishwasher',icon:'mdi:dishwasher',expectation:'Put the clean dishes away.',coins:20,claim_mode:'repeatable',recurrence:'immediate'},
       {id:'dog',title:'Feed the dog',icon:'mdi:dog',expectation:'Check the water bowl, too.',coins:10,subject_profile_id:'pet',care_type:'feeding'}
-    ].map(chore => ({open:true,occurrence:0,...chore})),
+    ].map(chore => ({claim_mode:'shared',recurrence:'manual',requires_approval:true,claims:[],occurrence:0,...chore})),
     catalog:[{id:'game',title:'Extra game time',cost_stars:60}],
     history:{alex:[],sam:[]}, requests:[], pet_care:{}
   };
@@ -165,18 +165,41 @@
   };
   let previewAdmin = false;
 
+  function previewAvailability(chore, profile) {
+    const own = chore.claims.find(claim => claim.profile_id === profile.id &&
+      (claim.status === 'pending' || (claim.status === 'approved' &&
+        claim.occurrence === chore.occurrence && chore.claim_mode !== 'repeatable')));
+    if (own) return {status:own.status};
+    const shared = chore.claim_mode === 'shared' && chore.claims.find(claim =>
+      claim.occurrence === chore.occurrence && ['pending','approved'].includes(claim.status));
+    return {status:shared ? (shared.status === 'pending' ? 'household_pending' : 'household_done') : 'available'};
+  }
+
+  function previewReview(claim, decision) {
+    const status = {approve:'approved',reject:'declined',reverse:'reversed'}[decision];
+    const profile = familyTasks.profiles.find(item => item.id === claim.profile_id);
+    const activity = Object.values(familyTasks.pet_care).flat().find(row => row.id === claim.id);
+    if (decision === 'approve') {
+      profile.coins += claim.coins;
+      Object.assign(claim,{awarded_coins:claim.coins,transaction_id:claim.id});
+    }
+    if (decision === 'reverse') profile.coins -= claim.awarded_coins;
+    claim.status = status;
+    if (activity) activity.status = decision === 'reverse' ? 'voided' : status;
+  }
+
   function previewTasks({op,data}) {
     if (op && !previewAdmin && !['submit','request'].includes(op)) throw new Error('Switch to the simulated admin session.');
-    if (op === 'save_profile' && data.role === 'pet') {
+    if (op === 'save_profile') {
       const {profile_id,...values} = data;
       const profile = familyTasks.profiles.find(item => item.id === profile_id);
       if (profile) Object.assign(profile,values);
-      else familyTasks.profiles.push({id:crypto.randomUUID(),...values});
+      else familyTasks.profiles.push({id:crypto.randomUUID(),...(values.role === 'child' ? {coins:0} : {}),...values});
     } else if (op === 'save_chore') {
       const {item_id,...values} = data;
       const chore = familyTasks.chores.find(item => item.id === item_id);
       if (chore) Object.assign(chore,values);
-      else familyTasks.chores.push({id:crypto.randomUUID(),open:true,occurrence:0,...values});
+      else familyTasks.chores.push({id:crypto.randomUUID(),claims:[],occurrence:0,...values});
     } else if (['save_pet_care','correct_pet_care','void_pet_care'].includes(op)) {
       const rows = familyTasks.pet_care[data.pet_id] ||= [];
       const activity = rows.find(item => item.id === data.item_id);
@@ -188,37 +211,33 @@
         if (op === 'correct_pet_care') Object.assign(activity,values);
         if (op === 'save_pet_care' && !activity) rows.unshift({id:data.item_id,...values,status:'approved'});
       }
-    } else if (op === 'submit') {
+    } else if (op === 'submit' || op === 'manual_award') {
       const chore = familyTasks.chores.find(item => item.id === data.item_id);
-      if (!chore.open || chore.occurrence !== data.occurrence) throw new Error('This chore has already changed.');
-      const profile = familyTasks.profiles.find(item => item.id === data.profile_id);
-      chore.open = false;
-      chore.last = {profile_id:profile.id,name:profile.name,at:new Date().toISOString(),
-        title:chore.title,coins:chore.coins,status:'pending'};
-      familyTasks.history[profile.id].unshift(chore.last);
-      if (chore.subject_profile_id && chore.care_type) {
-        const records = familyTasks.pet_care[chore.subject_profile_id] ||= [];
-        records.unshift({id:`${chore.id}:${chore.occurrence}`, profile_id:profile.id,
-          name:profile.name, at:chore.last.at, status:'pending', care_type:chore.care_type});
+      const profiles = familyTasks.profiles.filter(profile => (data.profile_ids || [data.profile_id]).includes(profile.id));
+      if (chore.occurrence !== data.occurrence || profiles.some(profile =>
+        previewAvailability(chore,profile).status !== 'available')) throw new Error('This chore has already changed.');
+      for (const profile of profiles) {
+        const claim = {id:crypto.randomUUID(),profile_id:profile.id,name:profile.name,at:new Date().toISOString(),
+          title:chore.title,coins:chore.coins,status:'pending',occurrence:chore.occurrence};
+        chore.claims.unshift(claim);
+        (familyTasks.history[profile.id] ||= []).unshift(claim);
+        if (chore.subject_profile_id && chore.care_type) {
+          (familyTasks.pet_care[chore.subject_profile_id] ||= []).unshift({
+            ...claim,care_type:chore.care_type
+          });
+        }
+        if (op === 'manual_award' || !chore.requires_approval) previewReview(claim,'approve');
       }
-    } else if (op === 'approve_chores') {
-      for (const {item_id,occurrence} of data.occurrences) {
-        const chore = familyTasks.chores.find(item => item.id === item_id);
-        if (chore.occurrence !== occurrence || chore.last?.status !== 'pending') continue;
-        chore.last.status = 'approved';
-        const activity = Object.values(familyTasks.pet_care).flat().find(row => row.id === `${chore.id}:${occurrence}`);
-        if (activity?.status === 'pending') activity.status = 'approved';
-        familyTasks.profiles.find(item => item.id === chore.last.profile_id).coins += chore.last.coins;
+    } else if (op === 'review_claims') {
+      const claims = familyTasks.chores.flatMap(chore => chore.claims);
+      for (const id of data.claim_ids) {
+        const claim = claims.find(item => item.id === id);
+        if (claim?.status !== (data.decision === 'reverse' ? 'approved' : 'pending')) continue;
+        if (data.reason) claim.rejection_reason = data.reason;
+        previewReview(claim,data.decision);
       }
-    } else if (op === 'reopen' || op === 'return_chore') {
-      const chore = familyTasks.chores.find(item => item.id === data.item_id);
-      if (op === 'return_chore') {
-        chore.last.status = 'declined';
-        const activity = Object.values(familyTasks.pet_care).flat().find(row => row.id === `${chore.id}:${chore.occurrence}`);
-        if (activity?.status === 'pending') activity.status = 'declined';
-      }
-      chore.open = true;
-      chore.occurrence++;
+    } else if (op === 'reopen') {
+      familyTasks.chores.find(item => item.id === data.item_id).occurrence++;
     } else if (op === 'request') {
       const reward = familyTasks.catalog.find(item => item.id === data.item_id);
       const profile = familyTasks.profiles.find(item => item.id === data.profile_id);
@@ -236,6 +255,13 @@
       throw new Error('Setup changes are available on a Home Assistant installation.');
     }
     const result = structuredClone(familyTasks);
+    for (const chore of result.chores) {
+      chore.availability = Object.fromEntries(result.profiles.filter(profile => profile.role === 'child' && profile.enabled &&
+        (!chore.assigned_profiles || chore.assigned_profiles.includes(profile.id))).map(profile =>
+        [profile.id,previewAvailability(chore,profile)]));
+      chore.can_reset = chore.recurrence === 'manual' && chore.claims.some(claim =>
+        claim.status === 'approved' && claim.occurrence === chore.occurrence);
+    }
     result.parent = previewAdmin;
     if (previewAdmin && params.has('no-kiosk')) result.kiosk_user = 'retired-display';
     for (const rows of Object.values(result.pet_care)) rows.sort((a,b) => b.at.localeCompare(a.at));

@@ -10,6 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.helpers.storage import Store
 
+from . import dashboard_chore_claims
 from .const import (
     CHORES_BACKUP_FILENAME,
     CHORES_STORAGE_KEY_PREFIX,
@@ -148,6 +149,7 @@ async def async_load_rewards(store: Store) -> dict[str, Any]:
     for key, default_value in defaults.items():
         if key not in merged or not isinstance(merged[key], type(default_value)):
             merged[key] = default_value
+    dashboard_chore_claims.migrate(merged["dashboard_tasks"].get("dashboard_chores", {}))
     return merged
 
 

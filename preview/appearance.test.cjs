@@ -555,7 +555,7 @@ test('pet care appears when reported and history filters preserve verification s
   await page.keyboard.press('Escape');
   await page.getByRole('button',{name:'Simulate admin session'}).click();
   await ribbon.getByRole('button',{name:'Parent settings'}).click();
-  await profile.getByRole('button',{name:'Approve selected chores'}).click();
+  await profile.getByRole('button',{name:'Approve',exact:true}).click();
   await profile.getByText('Saved.',{exact:true}).waitFor();
   await page.keyboard.press('Escape');
   await ribbon.getByRole('button',{name:'Scout',exact:true}).click();
@@ -581,8 +581,10 @@ test('shared display settings filter account choices without changing profile li
       await profiles.getByText(/saved shared display account is no longer eligible/).waitFor();
       await profiles.getByText(/Add an active, non-admin Home Assistant user/).waitFor();
     }
-    await profiles.getByText('Add profile',{exact:true}).click();
-    const profileLink = profiles.locator('select[name=ha_user_id]:visible');
+    const addProfile = profiles.locator('[data-disclosure="new-profile"]');
+    await addProfile.getByText('Add profile',{exact:true}).click();
+    await addProfile.getByText('More options',{exact:true}).click();
+    const profileLink = addProfile.getByLabel('Linked Home Assistant account');
     assert.deepEqual(await profileLink.locator('option').allTextContents(), ['None','Demo administrator','Shared display']);
   }
 });

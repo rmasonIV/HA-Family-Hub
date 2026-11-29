@@ -432,6 +432,22 @@ small,.muted{color:#627083}.notice{padding:10px 14px;background:#e6f3ff;border-r
 .profile-form {display:grid;gap:8px;border:1px solid var(--fh-border);border-radius:8px;padding:10px;margin:8px 0}
 .profile-form label {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .profile-form :is(input,select,textarea) {max-width:100%;font:inherit}
+.profile-settings {display:grid;gap:12px}
+.profile-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:12px}
+.profile-settings .profile-fields label {display:grid;align-content:start;gap:5px;min-width:0}
+.profile-settings :is(input:not([type=checkbox]),select) {
+  box-sizing:border-box;width:100%;min-height:44px;padding:8px;border:1px solid var(--fh-border);
+  border-radius:6px;background:var(--fh-surface);color:inherit
+}
+.profile-settings input[type=color] {padding:4px;cursor:pointer}
+.profile-avatar-fields:not([hidden]) {display:contents}
+.profile-settings > .action-button {justify-self:start}
+.profile-settings label:has(input[type=checkbox]) {min-height:44px}
+#profile-body .profile-settings details {margin:0;padding-block-start:4px;border-top:1px solid var(--fh-border)}
+#profile-body .profile-entry {padding:4px 8px;border-block-end:1px solid var(--fh-border)}
+#profile-body .profile-entry > summary {min-height:44px;box-sizing:border-box;overflow-wrap:anywhere}
+.profile-entry .profile-identity {margin-inline:4px 6px}
+.profile-role {margin-inline-start:6px;font-size:.875em;color:var(--secondary-text-color,inherit)}
 @container (max-width:410px) {.profile-row {grid-template-columns:minmax(0,1fr)}.profile-row .action-button {justify-self:start}}
 .block-avatar {
   --hair:#403027;--skin:#e3af84;
@@ -1232,7 +1248,7 @@ function mountProfiles(root, host) {
   const notice = root.getElementById('profile-notice');
   const label = root.getElementById('profile-dialog-title');
   const toggle = root.getElementById('profiles-toggle');
-  const money = (amount, prefix = '') => `<span class="profile-coins"><i aria-hidden="true"></i>${prefix}${amount} coins</span>`;
+  const money = (amount, prefix = '', suffix = '') => `<span class="profile-coins"><i aria-hidden="true"></i>${prefix}${amount} ${amount === 1 ? 'coin' : 'coins'}${suffix}</span>`;
   const button = (action, text, id = '') => `<button type="button" class="action-button" data-action="${action}" data-key="${escapeText(id)}">${text}</button>`;
   const names = {parent:'Adult', child:'Child', pet:'Pet', dad:'Dad', mom:'Mom', girl:'Girl', boy:'Boy'};
   const options = (items, selected) => items.map(([id, name]) =>
@@ -1255,7 +1271,12 @@ function mountProfiles(root, host) {
       : `<ha-icon icon="${icon || (isPet ? petIcon : 'mdi:account-circle-outline')}"></ha-icon>`;
     return `<span class="profile-identity" style="--profile-color:${color}" aria-hidden="true">${face}</span>`;
   };
-  const status = {pending:'Waiting for approval', approved:'Approved', declined:'Declined', fulfilled:'Fulfilled'};
+  const status = {pending:'Waiting for approval', approved:'Approved', declined:'Declined', reversed:'Approval undone', fulfilled:'Fulfilled'};
+  const availabilityLabels = {pending:'Pending approval', approved:'Approved for this occurrence',
+    household_pending:'Another household member submitted this chore', household_done:'Completed by another household member'};
+  const weekdays = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+  const newRequestId = () => Array.from(window.crypto.getRandomValues(new Uint8Array(16)),
+    byte => byte.toString(16).padStart(2,'0')).join('');
   const time = value => new Intl.DateTimeFormat(undefined, {
     dateStyle:'medium', timeStyle:'short', timeZone:host.hass?.config?.time_zone || undefined
   }).format(new Date(value));
@@ -1311,7 +1332,17 @@ function mountProfiles(root, host) {
         loaded = true;
         if (changed) {
           drawRibbon();
-          if (dialog.open && selected !== 'settings' && !busy) draw();
+          if (dialog.open && selected !== 'settings' && !busy) drawPreservingDetails();
+        }
+        if (dialog.open && selected === 'settings' && !busy) {
+          const approvals = body.querySelector('[data-claim-approvals]');
+          if (approvals && !approvals.matches(':focus-within') && !approvals.querySelector('details[open]')) {
+            const markup = claimApprovals();
+            if (approvals.dataset.rendered !== markup) {
+              approvals.innerHTML = markup;
+              approvals.dataset.rendered = markup;
+            }
+          }
         }
       } catch (error) {
         if (!stopped && identity === userId && !loaded) buttons.textContent = error.message || 'Could not load profiles.';
@@ -1323,16 +1354,26 @@ function mountProfiles(root, host) {
 
   function childView(profile) {
     const chores = () => list(state.chores.map(chore => {
-      const last = chore.last;
-      return row(`<strong><ha-icon icon="${chore.icon}"></ha-icon> ${escapeText(chore.title)} ${money(chore.open ? chore.coins : last.coins,'+')}</strong>
+      const claims = (chore.claims || (chore.last ? [chore.last] : [])).filter(claim => claim.profile_id === profile.id);
+      const availability = chore.availability ? chore.availability[profile.id] :
+        {status:chore.open ? 'available' : chore.last.status};
+      if (!availability) return '';
+      const available = availability.status === 'available';
+      const last = claims.find(claim => claim.status === 'approved');
+      return row(`<strong><ha-icon icon="${chore.icon}"></ha-icon> ${escapeText(chore.title)} ${money(chore.coins,'+')}</strong>
         ${chore.expectation ? `<details><summary>Expectation</summary>${escapeText(chore.expectation)}</details>` : ''}
-        ${last ? `<p>Last done by ${escapeText(last.name)} · ${time(last.at)}</p>` : ''}`,
-        chore.open ? button('submit','Mark done',chore.id) : `<span>${status[last.status]}</span>`);
+        ${last ? `<p>Last completed · ${time(last.at)}</p>` : ''}
+        ${claims.length ? `<details><summary>Completion history</summary>${list(claims.map(claim =>
+          row(`${time(claim.at)} · ${status[claim.status]}${claim.rejection_reason ? ` · ${escapeText(claim.rejection_reason)}` : ''}`,
+            (claim.awarded_coins == null ? '' : money(claim.awarded_coins,'+')))))}</details>` : ''}`,
+        available ? `<span>${last && chore.claim_mode === 'repeatable' ? 'Available again ' : ''}${button('submit','Mark done',chore.id)}</span>` :
+          `<span>${availabilityLabels[availability.status] || status[availability.status]}${availability.next_at ? `<br>Next scheduled reset ${time(availability.next_at)}` : ''}</span>`);
     }));
     const rewards = () => {
       const requests = state.requests.filter(item => item.user_id === profile.id);
-      const waiting = state.chores.filter(item => !item.open && item.last.profile_id === profile.id && item.last.status === 'pending')
-        .reduce((sum, item) => sum + item.last.coins, 0);
+      const waiting = state.chores.flatMap(item => item.claims || (item.last ? [item.last] : []))
+        .filter(claim => claim.profile_id === profile.id && claim.status === 'pending')
+        .reduce((sum, claim) => sum + claim.coins, 0);
       const paused = profile.paused_until > Date.now()/1000;
       return `${paused ? `<p>Reward requests paused until ${time(profile.paused_until * 1000)}.</p>` : ''}
         ${waiting ? `<p>${money(waiting)} waiting for chore approval</p>` : ''}
@@ -1349,14 +1390,14 @@ function mountProfiles(root, host) {
       const history = state.history[profile.id] || [];
       return history.length ? list(history.map(item => row(`<strong>${escapeText(item.title)}</strong><p>${time(item.at)}</p>`,status[item.status]))) : '<p>No chores completed yet.</p>';
     };
-    return `<section class="chore-quest" style="--profile-color:${profile.color}"><header><strong>${profileIdentity(profile)} Chore Quest</strong><span>${money(profile.coins)} available</span></header>
+    return `<section class="chore-quest" style="--profile-color:${profile.color}"><header><strong>${profileIdentity(profile)} Chore Quest</strong>${money(profile.coins,'',' available')}</header>
       <nav class="profile-nav" aria-label="Family Tasks section">${['chores','rewards','activity'].map(key =>
         `<button type="button" class="action-button" data-action="tab" data-key="${key}" aria-pressed="${tab === key}">${key[0].toUpperCase()+key.slice(1)}</button>`).join('')}</nav>
       ${({chores,rewards,activity})[tab]()}</section>`;
   }
 
-  const fields = (operation, value, content, caption = 'Save') =>
-    `<form class="profile-form" data-operation="${operation}" data-key="${escapeText(value || '')}">${content}<button class="action-button">${caption}</button></form>`;
+  const fields = (operation, value, content, caption = 'Save', layout = '') =>
+    `<form class="profile-form ${layout}" data-operation="${operation}" data-key="${escapeText(value || '')}">${content}<button class="action-button">${caption}</button></form>`;
   const input = (name, title, value = '', type = 'text', extra = '') =>
     `<label>${title}<input name="${name}" type="${type}" value="${escapeText(value)}" ${extra}></label>`;
   const select = (name, title, values, value) =>
@@ -1365,28 +1406,71 @@ function mountProfiles(root, host) {
   const coinsInput = (value = 0) => input('coins','Coins',value,'number','min="0" max="9999" required');
   const titleInput = value => input('title','Name',value,'text','maxlength="240" required');
 
+  const childChoices = (name, selected) => state.profiles.filter(profile => profile.role === 'child' &&
+    (profile.enabled || selected.includes(profile.id))).map(profile =>
+      `<label><input type="checkbox" name="${name}" value="${escapeText(profile.id)}" ${selected.includes(profile.id) ? 'checked' : ''}>
+        ${escapeText(profile.name)}${profile.enabled ? '' : ' · Archived'}</label>`).join('');
+
+  function claimApprovals() {
+    const pending = state.chores.flatMap(chore => chore.claims || []).filter(claim => claim.status === 'pending')
+      .sort((first,second) => first.at.localeCompare(second.at));
+    const queue = pending.length ? button('approve-all-claims','Approve all') + list(pending.map(claim =>
+      row(`<strong>${escapeText(claim.name)} · ${escapeText(claim.title)}</strong>
+        <p>${money(claim.coins)} · ${time(claim.at)}</p>
+        <details><summary>Reject…</summary>${fields('reject_claim',claim.id,
+          input('reason','Reason (optional)','','text','maxlength="240"'),'Reject claim')}</details>`,
+      button('approve-claim','Approve',claim.id)))) : '<p>No chores waiting for approval.</p>';
+    const completed = state.chores.filter(chore => chore.can_reset);
+    return queue + (completed.length ? list(completed.map(chore =>
+      row(`<strong>${escapeText(chore.title)}</strong><p>Approved · Manual reset</p>`,
+        button('reopen','Open for next time',chore.id)))) : '');
+  }
+
   function parentView() {
     const kioskOptions = [['','None'], ...(kioskUsers ?? []).map(user => [user.id,user.name])];
     const savedKiosk = state.kiosk_user || '';
     const kioskMessage = !kioskUsers ? 'Could not load eligible shared display accounts.' :
       !kioskUsers.length ? 'Add an active, non-admin Home Assistant user to use as the shared display account.' : '';
     const staleKiosk = kioskUsers && savedKiosk && !kioskUsers.some(user => user.id === savedKiosk);
-    const pendingChores = state.chores.filter(chore => !chore.open && chore.last.status === 'pending');
     const profileForm = (profile = {}) => {
-      const pet = profile.role === 'pet';
+      const role = profile.role || 'parent';
+      const pet = role === 'pet';
+      const todoOptions = [['','None'], ...Object.keys(host.hass.states).filter(id => id.startsWith('todo.')).map(id =>
+        [id,host.hass.states[id].attributes.friendly_name || id])];
+      if (profile.todo_entity && !todoOptions.some(([id]) => id === profile.todo_entity)) {
+        todoOptions.push([profile.todo_entity,profile.todo_entity]);
+      }
+      const linkedAccounts = userOptions();
+      if (profile.ha_user_id && !linkedAccounts.some(([id]) => id === profile.ha_user_id)) {
+        linkedAccounts.push([profile.ha_user_id,'Previously linked account']);
+      }
+      const roleField = profile.id ? `<input type="hidden" name="role" value="${escapeText(role)}">` :
+        select('role','Profile type',Object.entries(names).slice(0,3),role);
       return fields('save_profile',profile.id,
-        input('name','Name',profile.name,'text','maxlength="240" required') +
-        (profile.id ? `<input type="hidden" name="role" value="${escapeText(profile.role)}">` :
-          select('role','Role',Object.entries(names).slice(0,3),profile.role)) +
-        `<div data-pet-fields ${pet ? '' : 'hidden'}>${select('species','Pet type',Object.entries(petSpecies),profile.species || 'other')}
-        ${select('pet_avatar','Pet avatar',petAvatars,profile.avatar || 'pet')}</div>` +
-        `<div data-human-fields ${pet ? 'hidden' : ''}>${select('avatar','Avatar',[...humanAvatars,'pet'].map(key => [key,names[key]]),profile.avatar)}
-        ${select('todo_entity','Parent to-do list',[['','None'], ...Object.keys(host.hass.states).filter(id => id.startsWith('todo.')).map(id =>
-          [id,host.hass.states[id].attributes.friendly_name || id])], profile.todo_entity || '')}</div>` +
-        select('ha_user_id','Linked Home Assistant account',userOptions(),profile.ha_user_id || '') +
-        input('color','Color',profile.color || '#9acdf5','color') +
-        input('icon','Custom icon (optional)',profile.icon || '','text','placeholder="mdi:paw" pattern="mdi:[a-z0-9-]{1,64}"') +
-        `<label><input name="enabled" type="checkbox" ${profile.enabled !== false ? 'checked' : ''}> Active (clear to archive)</label>`);
+        `<div class="profile-fields">${input('name','Name',profile.name,'text','maxlength="240" required autocomplete="off"')}
+          ${roleField}
+        </div>
+        <div class="profile-fields">
+          <div class="profile-avatar-fields" data-pet-fields ${pet ? '' : 'hidden'}>
+            ${select('species','Pet type',Object.entries(petSpecies),profile.species || 'other')}
+            ${select('pet_avatar','Avatar',petAvatars,profile.avatar || 'pet')}
+          </div>
+          <div class="profile-avatar-fields" data-human-fields ${pet ? 'hidden' : ''}>
+            ${select('avatar','Avatar',[...humanAvatars,...(profile.avatar === 'pet' ? ['pet'] : [])]
+              .map(key => [key,names[key]]),profile.avatar)}
+          </div>
+          ${input('color','Profile color',profile.color || '#9acdf5','color')}
+        </div>
+        <details data-disclosure="profile-options:${escapeText(profile.id || 'new')}"><summary>More options</summary>
+          <div class="profile-fields">
+            ${input('icon','Custom icon',profile.icon || '','text','placeholder="mdi:account" pattern="mdi:[a-z0-9-]{1,64}"')}
+            ${select('ha_user_id','Linked Home Assistant account',linkedAccounts,profile.ha_user_id || '')}
+          </div>
+          <div data-adult-fields ${role === 'parent' ? '' : 'hidden'}><div class="profile-fields">
+            ${select('todo_entity','To-do list',todoOptions,profile.todo_entity || '')}
+          </div></div>
+          ${profile.id ? `<label><input name="archived" type="checkbox" ${profile.enabled === false ? 'checked' : ''}> Archive profile</label>` : ''}
+        </details>`, profile.id ? 'Save profile' : 'Create profile', 'profile-settings');
     };
     const choreForm = (chore = {}) => {
       const pet = Boolean(chore.subject_profile_id);
@@ -1399,6 +1483,21 @@ function mountProfiles(root, host) {
       titleInput(chore.title) + coinsInput(chore.coins) +
       input('icon','Home Assistant icon',chore.icon || 'mdi:checkbox-marked-outline','text','pattern="mdi:[a-z0-9-]+" required') +
       `<label>Expectation<textarea name="expectation" maxlength="240">${escapeText(chore.expectation || '')}</textarea></label>` +
+      `<fieldset><legend>Assigned profiles</legend>
+        <label><input type="checkbox" name="all_children" ${chore.assigned_profiles == null ? 'checked' : ''}> All active children</label>
+        <div data-assigned-profiles ${chore.assigned_profiles == null ? 'hidden' : ''}>${childChoices('assigned_profiles',chore.assigned_profiles || [])}</div></fieldset>` +
+      select('claim_mode','Claim mode',[['shared','Shared Household'],['individual','Individual'],['repeatable','Repeatable']],chore.claim_mode || 'shared') +
+      '<p class="muted">Shared Household allows one claim per occurrence. Individual allows one per assigned child. Repeatable reopens for each child as soon as their claim is reviewed.</p>' +
+      `<div data-repeatable ${chore.claim_mode === 'repeatable' ? '' : 'hidden'}>Resets immediately after approval or rejection.</div>
+      <div data-recurrence ${chore.claim_mode === 'repeatable' ? 'hidden' : ''}>
+        ${select('recurrence','Reset schedule',[['manual','Manual'],['daily','Daily'],['weekly','Weekly (Monday)'],
+          ['weekdays','Selected days'],['interval','Every N days']],chore.recurrence || 'manual')}
+        <fieldset data-weekdays ${chore.recurrence === 'weekdays' ? '' : 'hidden'}><legend>Reset days</legend>
+          ${weekdays.map((day,index) => `<label><input type="checkbox" name="weekdays" value="${index}" ${chore.weekdays?.includes(index) ? 'checked' : ''}> ${day}</label>`).join('')}</fieldset>
+        <div data-interval ${chore.recurrence === 'interval' ? '' : 'hidden'}>
+          ${input('interval_days','Days between resets',chore.interval_days || 1,'number','min="1" max="365"' + (chore.recurrence === 'interval' ? '' : ' disabled'))}</div>
+      </div>
+      <label><input type="checkbox" name="requires_approval" ${chore.requires_approval !== false ? 'checked' : ''}> Parent approval required</label>` +
       select('category','Category',[['general','Household'],['pet','Pet Care']],pet ? 'pet' : 'general') +
       `<div data-care-fields ${pet ? '' : 'hidden'}>
         ${select('subject_profile_id','Pet',[['','Select a pet'],...available],chore.subject_profile_id)}
@@ -1409,24 +1508,42 @@ function mountProfiles(root, host) {
     const pendingRewards = state.requests.filter(request => ['pending','approved'].includes(request.status));
     const profileName = id => escapeText(state.profiles.find(profile => profile.id === id)?.name || id);
     return `<details open><summary>Approvals</summary>
-      ${pendingChores.length ? fields('approve_chores','',pendingChores.map(chore =>
-        `<label><input type="checkbox" name="occurrences" value="${escapeText(chore.id)}:${chore.occurrence ?? 0}" checked> ${escapeText(chore.last.name)} · ${escapeText(chore.last.title)} · ${money(chore.last.coins)}</label>`).join(''),'Approve selected chores') + list(pendingChores.map(chore =>
-        row(escapeText(chore.last.title),button('return','Return to chores',chore.id)))) : '<p>No chores waiting for approval.</p>'}
+      <div data-claim-approvals>${claimApprovals()}</div>
       ${list(pendingRewards.map(item => row(`${profileName(item.user_id)} · ${escapeText(item.title)} · ${money(item.cost_stars)}`,
         `<span>${item.status === 'pending' ? button('approve','Approve',item.id) + button('decline','Decline',item.id) : button('fulfill','Mark fulfilled',item.id)}</span>`)))}</details>
       <details><summary>Profiles and shared display</summary>
         ${kioskMessage ? `<p class="muted">${kioskMessage}</p>` : ''}
         ${staleKiosk ? '<p>The saved shared display account is no longer eligible. Choose another account or save None to clear it.</p>' : ''}
-        ${kioskUsers ? fields('set_kiosk','',select('user_id','Shared display account',kioskOptions,savedKiosk)) : ''}
-        ${state.profiles.map(profile => `<details><summary>${escapeText(profile.name)}${profile.enabled ? '' : ' · Archived'}</summary>${profileForm(profile)}
-          ${profile.role === 'child' ? fields('pause_requests',profile.id,
-            input('until','Pause requests until',profile.paused_until ? localDate(profile.paused_until) : '', 'datetime-local'),'Save pause') +
-            button('resume','Resume reward requests',profile.id) +
-            fields('adjust',profile.id,input('delta','Coin adjustment',0,'number','min="-9999" max="9999" required') +
-              input('reason','Reason','','text','maxlength="240" required'),'Adjust coins') : ''}</details>`).join('')}
-        <details><summary>Add profile</summary>${profileForm()}</details></details>
-      <details><summary>Shared chores</summary>${state.chores.map(chore =>
-        `<details><summary>${escapeText(chore.title)}</summary>${choreForm(chore)}${!chore.open && chore.last.status === 'approved' ? button('reopen','Open for next time',chore.id) : ''}</details>`).join('')}
+        ${kioskUsers ? fields('set_kiosk','',`<div class="profile-fields">${select('user_id','Shared display account',kioskOptions,savedKiosk)}</div>`,
+          'Save shared display','profile-settings') : ''}
+        <details class="profile-entry" data-disclosure="new-profile"><summary>Add profile</summary>${profileForm()}</details>
+        ${state.profiles.map(profile => `<details class="profile-entry" data-disclosure="profile:${escapeText(profile.id)}">
+          <summary>${profileIdentity(profile)}${escapeText(profile.name)}
+            <span class="profile-role">${names[profile.role]}${profile.enabled ? '' : ' · Archived'}</span></summary>
+          ${profileForm(profile)}
+          ${profile.role === 'child' ? `<details data-disclosure="profile-coins:${escapeText(profile.id)}"><summary>Coins and reward requests</summary>
+            ${fields('pause_requests',profile.id,
+              `<div class="profile-fields">${input('until','Pause requests until',profile.paused_until ? localDate(profile.paused_until) : '', 'datetime-local')}</div>`,
+              'Save pause','profile-settings')}
+            ${profile.paused_until > Date.now()/1000 ? button('resume','Resume reward requests',profile.id) : ''}
+            ${fields('adjust',profile.id,`<div class="profile-fields">
+              ${input('delta','Coin adjustment',0,'number','min="-9999" max="9999" required')}
+              ${input('reason','Reason','','text','maxlength="240" required')}</div>`,'Adjust coins','profile-settings')}</details>` : ''}
+        </details>`).join('')}</details>
+      <details><summary>Chores</summary>${state.chores.map(chore => {
+        const available = Object.entries(chore.availability || {}).filter(([,entry]) => entry.status === 'available').map(([id]) => id);
+        const awardOptions = state.profiles.filter(profile => available.includes(profile.id)).map(profile =>
+          `<label><input type="${chore.claim_mode === 'shared' ? 'radio' : 'checkbox'}" name="profile_ids" value="${escapeText(profile.id)}"> ${escapeText(profile.name)}</label>`).join('');
+        const claims = chore.claims || [];
+        return `<details><summary>${escapeText(chore.title)}</summary>${choreForm(chore)}
+          ${chore.can_reset ? button('reopen','Open for next time',chore.id) : ''}
+          ${awardOptions ? `<details><summary>Award chore credit</summary>${fields('manual_award',chore.id,awardOptions,'Award credit')}</details>` : ''}
+          ${claims.length ? `<details><summary>Completion history</summary>${list(claims.map(claim =>
+            row(`${escapeText(claim.name)} · ${time(claim.at)} · ${status[claim.status]} · ${money(claim.awarded_coins ?? claim.coins)}
+              ${claim.rejection_reason ? `<p>${escapeText(claim.rejection_reason)}</p>` : ''}`,
+              claim.status === 'approved' && claim.transaction_id ? button('reverse-claim','Undo approval',claim.id) : '')))}</details>` : ''}
+          </details>`;
+      }).join('')}
         <details><summary>Add chore</summary>${choreForm()}</details></details>
       <details><summary>Reward catalog</summary>${state.catalog.map(item =>
         `<details><summary>${escapeText(item.title)}${item.paused ? ' · Paused' : ''}</summary>${rewardForm(item)}
@@ -1546,16 +1663,26 @@ function mountProfiles(root, host) {
     finally { busy = false; dialog.removeAttribute('aria-busy'); }
   }
 
+  function drawPreservingDetails() {
+    const details = [...body.querySelectorAll('details')];
+    const disclosure = item => item.dataset.disclosure || item.firstElementChild.textContent;
+    const expanded = details.map(item => [disclosure(item), item.open]);
+    draw();
+    const remaining = [...expanded];
+    for (const item of body.querySelectorAll('details')) {
+      const index = remaining.findIndex(([title]) => title === disclosure(item));
+      if (index >= 0) item.open = remaining.splice(index,1)[0][1];
+    }
+  }
+
   async function act(op, data) {
-    const expanded = [...body.querySelectorAll('details')].filter(item => item.open).map(item => item.firstElementChild.textContent);
     await pending;
     const userId = identity;
     const next = await send({type:'family_hub/dashboard_tasks/act',op,data});
     if (stopped || userId !== identity) return;
     state = next;
     drawRibbon();
-    draw();
-    for (const item of body.querySelectorAll('details')) if (expanded.includes(item.firstElementChild.textContent)) item.open = true;
+    drawPreservingDetails();
     notice.textContent = 'Saved.';
   }
 
@@ -1602,12 +1729,23 @@ function mountProfiles(root, host) {
       if (window.confirm('Remove this reward from the catalog? Existing requests will stay in history.')) {
         await act('retire_reward',{item_id:key});
       }
+    } else if (action === 'approve-all-claims') {
+      const claim_ids = [...body.querySelectorAll('[data-action="approve-claim"]')].map(item => item.dataset.key);
+      if (claim_ids.length && window.confirm(`Approve ${claim_ids.length} pending ${claim_ids.length === 1 ? 'claim' : 'claims'}?`)) {
+        await act('review_claims',{claim_ids,decision:'approve'});
+      }
+    } else if (action === 'reverse-claim') {
+      if (window.confirm('Undo this approval and remove its coin award?')) {
+        await act('review_claims',{claim_ids:[key],decision:'reverse'});
+      }
     } else {
+      const chore = state.chores.find(item => item.id === key);
       const ops = {
-        submit:['submit',{profile_id:selected,item_id:key,occurrence:state.chores.find(item => item.id === key)?.occurrence ?? 0}],
+        submit:['submit',{profile_id:selected,item_id:key,occurrence:chore?.occurrence ?? 0,
+          ...(action === 'submit' && chore?.claim_mode ? {request_id:newRequestId()} : {})}],
+        'approve-claim':['review_claims',{claim_ids:[key],decision:'approve'}],
         request:['request',{profile_id:selected,item_id:key}],
         reopen:['reopen',{item_id:key,occurrence:state.chores.find(item => item.id === key)?.occurrence ?? 0}],
-        return:['return_chore',{item_id:key,occurrence:state.chores.find(item => item.id === key)?.occurrence ?? 0}],
         approve:['review_reward',{item_id:key,decision:'approve'}],
         decline:['review_reward',{item_id:key,decision:'decline'}],
         fulfill:['review_reward',{item_id:key,decision:'fulfill'}],
@@ -1630,7 +1768,23 @@ function mountProfiles(root, host) {
       const pet = box.value === 'pet';
       box.form.querySelector('[data-pet-fields]').hidden = !pet;
       box.form.querySelector('[data-human-fields]').hidden = pet;
+      box.form.querySelector('[data-adult-fields]').hidden = box.value !== 'parent';
       return;
+    }
+    if (box.form?.dataset.operation === 'save_chore') {
+      const form = box.form;
+      if (box.name === 'claim_mode') {
+        const repeatable = box.value === 'repeatable';
+        form.querySelector('[data-repeatable]').hidden = !repeatable;
+        form.querySelector('[data-recurrence]').hidden = repeatable;
+        form.elements.interval_days.disabled = repeatable || form.elements.recurrence.value !== 'interval';
+      }
+      if (box.name === 'recurrence') {
+        form.querySelector('[data-weekdays]').hidden = box.value !== 'weekdays';
+        form.querySelector('[data-interval]').hidden = box.value !== 'interval';
+        form.elements.interval_days.disabled = box.value !== 'interval';
+      }
+      if (box.name === 'all_children') form.querySelector('[data-assigned-profiles]').hidden = box.checked;
     }
     if (box.name === 'category' && box.form?.dataset.operation === 'save_chore') {
       box.form.querySelector('[data-care-fields]').hidden = box.value !== 'pet';
@@ -1678,12 +1832,14 @@ function mountProfiles(root, host) {
     if (form.dataset.key) data[['save_profile','pause_requests','adjust'].includes(op) ? 'profile_id' : 'item_id'] = form.dataset.key;
     for (const field of ['coins','delta']) if (field in data) data[field] = Number(data[field]);
     if (op === 'save_profile') {
-      data.enabled = form.elements.enabled.checked;
+      data.enabled = !form.elements.archived?.checked;
+      delete data.archived;
       if (data.role === 'pet') {
         data.avatar = data.pet_avatar;
         delete data.todo_entity;
       } else {
         delete data.species;
+        if (data.role === 'child' && !form.dataset.key) delete data.todo_entity;
       }
       delete data.pet_avatar;
       for (const key of ['ha_user_id','todo_entity','icon']) if (!data[key]) delete data[key];
@@ -1694,6 +1850,12 @@ function mountProfiles(root, host) {
         return;
       }
       if (data.category !== 'pet') data.subject_profile_id = data.care_type = null;
+      data.assigned_profiles = form.elements.all_children.checked ? null : new FormData(form).getAll('assigned_profiles');
+      data.requires_approval = form.elements.requires_approval.checked;
+      if (data.claim_mode === 'repeatable') data.recurrence = 'immediate';
+      data.weekdays = data.recurrence === 'weekdays' ? new FormData(form).getAll('weekdays').map(Number) : [];
+      data.interval_days = data.recurrence === 'interval' ? Number(data.interval_days) : 1;
+      delete data.all_children;
       delete data.category;
     }
     if (op === 'save_pet_care' || op === 'correct_pet_care') {
@@ -1702,10 +1864,21 @@ function mountProfiles(root, host) {
     }
     if (op === 'pause_requests') data.until = data.until ? Math.floor(new Date(data.until).getTime()/1000) : null;
     if (op === 'set_kiosk') data.user_id ||= null;
-    if (op === 'approve_chores') data.occurrences = new FormData(form).getAll('occurrences').map(value => {
-      const [item_id, occurrence] = value.split(':');
-      return {item_id,occurrence:Number(occurrence)};
-    });
+    if (op === 'reject_claim') {
+      run(() => act('review_claims',{claim_ids:[data.item_id],decision:'reject',reason:data.reason}));
+      return;
+    }
+    if (op === 'manual_award') {
+      const chore = state.chores.find(item => item.id === data.item_id);
+      data.profile_ids = new FormData(form).getAll('profile_ids');
+      if (!data.profile_ids.length) {
+        notice.textContent = 'Select at least one child to award credit.';
+        return;
+      }
+      if (!window.confirm(`Award ${chore.coins} ${chore.coins === 1 ? 'coin' : 'coins'} each to ${data.profile_ids.length} selected?`)) return;
+      data.occurrence = chore.occurrence;
+      data.request_id = newRequestId();
+    }
     run(() => act(op,data));
   };
   const timer = window.setInterval(() => { if (!busy) refresh(true); }, 20000);

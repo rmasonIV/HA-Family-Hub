@@ -25,6 +25,8 @@ Add **Family Hub Live** to a Home Assistant dashboard for Week and Month views, 
 
 The calendar legend uses rounded filled color labels and supports filtering; past events are dimmed. Optional What's next, Countdown, and Tonight's dinner widgets use existing calendar and Mealie data. Configure calendar and action entities in the visual editor. Use the code editor for full native card settings. Existing widget entity IDs still work, and `widget_layout: wide` keeps the full-width stack. See [Family Hub Live setup, settings, YAML examples, and troubleshooting](live/README.md).
 
+Family Tasks supports Shared Household, Individual, and Repeatable chores from the Profiles ribbon. Set a reset schedule and approval requirement per chore, then review claims, award credit, or undo an approval in Parent settings. [Configure chore claims and resets](live/README.md#chore-claim-modes-and-reset-schedules).
+
 An optional [School Lunch integration](live/README.md#school-lunch) displays menus from Home Assistant sensors in Quick Widgets and day details. It can include the next dated menu in managed AI Briefing.
 
 Manage shared calendar order, names, colors, and AI access under **Family Hub Light → Configure → Calendars**. Cards can still use their own YAML overrides. See [calendar setup and migration](live/README.md#configure-and-migrate-calendars).
