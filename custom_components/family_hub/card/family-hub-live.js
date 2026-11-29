@@ -152,6 +152,24 @@ function normalizeAppearance(value, warnings) {
   }));
 }
 
+function withCalendarSettings(config, rows) {
+  if (!Array.isArray(rows)) return config;
+  return {
+    ...config,
+    calendars:config.calendars ?? rows.filter(row => row.display).map(row => row.entity),
+    calendar_names:{
+      ...Object.fromEntries(rows.filter(row => row.name).map(row => [row.entity, row.name])),
+      ...config.calendar_names
+    },
+    calendar_colors:{
+      ...Object.fromEntries(rows.filter(row => row.color).map(row => [row.entity, row.color])),
+      ...config.calendar_colors
+    }
+  };
+}
+
+const calendarName = (config, hass, id) => config.calendar_names?.[id] || hass?.states[id]?.attributes.friendly_name || id;
+
 function normalizeConfig(input, warnings = []) {
   const {title: _legacyTitle, ...config} = isRecord(input) ? input : {};
   const list = (key, validate, limit = Infinity) => {
@@ -1933,7 +1951,7 @@ function mount(root, host) {
     assistant.refresh();
     if (config.calendars.length) loadMealieSettings();
     if (!config.calendars.length) {
-      calendarStatus.textContent = 'Choose calendars in the card editor.';
+      calendarStatus.textContent = 'Choose calendars in Family Hub → Configure → Calendars or in the card editor.';
       return;
     }
     const weekEnd = addDays(weekStart, 7);
@@ -2326,7 +2344,7 @@ function mount(root, host) {
       return;
     }
     const mealie = mealieSettings;
-    if (!mealie) {line('small','Set up Mealie under Family Hub Light → Configure and add its Dinner calendar to this card.');return;}
+    if (!mealie) {line('small','Set up Mealie under Family Hub Light → Configure and include its Dinner calendar in this dashboard.');return;}
     const day = time.dayAt(now);
     const meals = dinnerOutsideView?.day === dateKey(day) ? dinnerOutsideView.meals : dayEvents(day,mealie.calendar);
     if (!meals) {line('small','Dinner calendar unavailable.');return;}
@@ -2403,7 +2421,7 @@ function mount(root, host) {
     if (!legend.hidden && host.isConnected) legendObserver?.observe(legend);
     let namesChanged = false;
     for (const {id, label, name} of legendItems) {
-      const next = hass.states[id]?.attributes.friendly_name || id;
+      const next = calendarName(host.config, hass, id);
       if (name.textContent === next) continue;
       name.textContent = label.textContent = next;
       namesChanged = true;
@@ -2743,7 +2761,7 @@ function mount(root, host) {
       const calendars = briefingState?.calendars;
       if (managed && Array.isArray(calendars)) {
         const names = calendars.map(id => hass.states[id]?.attributes.friendly_name || id);
-        scope = `Briefing calendars: ${names.join(', ')}. Configure in Family Hub → AI Briefing.`;
+        scope = `Briefing calendars: ${names.join(', ')}. Manage calendar scope in Family Hub → Configure.`;
         if (dayEvents(date, null).some(event => !calendars.includes(event.calendarId))) {
           scope += ' Some events on this date are outside the briefing scope.';
         }
@@ -2981,7 +2999,14 @@ class FamilyHubLiveEditor extends HTMLElement {
 
   set hass(hass) {
     const catalog = Object.keys(hass.states).join(',');
+    const first = !this._hass;
     this._hass = hass;
+    if (first && hass.callWS) {
+      hass.callWS({type:'family_hub/calendar_settings'}).then(rows => {
+        this.calendarSettings = rows;
+        this.render();
+      }).catch(() => {});
+    }
     if (catalog !== this.catalog) {
       this.catalog = catalog;
       this.render();
@@ -2992,7 +3017,7 @@ class FamilyHubLiveEditor extends HTMLElement {
     if (!this.config || !this._hass) return;
     this.replaceChildren();
     const warnings = [];
-    const normalized = normalizeConfig(this.config, warnings);
+    const normalized = normalizeConfig(withCalendarSettings(this.config, this.calendarSettings), warnings);
     const saveConfig = config => this.dispatchEvent(new CustomEvent('config-changed', {
       detail:{config}, bubbles:true, composed:true
     }));
@@ -3002,6 +3027,7 @@ class FamilyHubLiveEditor extends HTMLElement {
       ['actions','Quick Actions',MAX_ITEMS,id => Object.hasOwn(ACTIONS, domainOf(id))],
       ['widgets','Quick Widgets',MAX_ITEMS,() => true]
     ]) {
+      const inherited = key === 'calendars' && this.config.calendars == null && Array.isArray(this.calendarSettings);
       const selected = normalized[key];
       const selectedKeys = new Set(key === 'widgets' ? selected.map(widgetKey) : selected);
       const section = document.createElement('fieldset');
@@ -3010,7 +3036,9 @@ class FamilyHubLiveEditor extends HTMLElement {
       section.append(heading);
       if (key === 'calendars') {
         const hint = document.createElement('small');
-        hint.textContent = 'Pin four or five calendars for quick access. All calendars can still show events.';
+        hint.textContent = inherited
+          ? 'Manage these calendars in Family Hub → Configure → Calendars. Pins and color overrides apply to this dashboard.'
+          : 'Pin four or five calendars for quick access. All calendars can still show events.';
         const visibilityLabel = document.createElement('label');
         const visibility = document.createElement('input');
         visibility.type = 'checkbox';
@@ -3025,7 +3053,8 @@ class FamilyHubLiveEditor extends HTMLElement {
         const remove = document.createElement('button');
         remove.type = 'button';
         remove.textContent = 'Remove';
-        const name = this._hass.states[id]?.attributes.friendly_name || id || entry.title || entry.type;
+        const name = key === 'calendars' ? calendarName(normalized, this._hass, id)
+          : this._hass.states[id]?.attributes.friendly_name || id || entry.title || entry.type;
         remove.setAttribute('aria-label', 'Remove '+name);
         remove.onclick = () => {
           const remaining = selected.filter((_, itemIndex) => itemIndex !== index);
@@ -3036,11 +3065,12 @@ class FamilyHubLiveEditor extends HTMLElement {
             save(key, remaining);
           }
         };
-        row.append(name+' ',remove);
+        row.append(name+' ');
+        if (!inherited) row.append(remove);
         if (key === 'calendars') {
           const picker = document.createElement('input');
           picker.type = 'color';
-          picker.value = calendarColor(this.config, id, selected.indexOf(id));
+          picker.value = calendarColor(normalized, id, selected.indexOf(id));
           picker.setAttribute('aria-label', 'Calendar color for '+name);
           picker.onchange = () => save('calendar_colors', {...this.config.calendar_colors,[id]:picker.value});
           const pinLabel = document.createElement('label');
@@ -3114,7 +3144,7 @@ class FamilyHubLiveEditor extends HTMLElement {
       picker.disabled = selected.length >= limit || picker.options.length === 1;
       picker.onchange = () => { add.disabled = !picker.value; };
       add.onclick = () => save(key, [...selected,picker.value]);
-      section.append(picker,add);
+      if (!inherited) section.append(picker,add);
       if (key === 'widgets') {
         const presets = document.createElement('div');
         for (const [type,name] of [['upcoming-event',"What's next"],['countdown','Countdown'],['tonights-dinner',"Tonight's dinner"],['school-lunch','School lunch']]) {
@@ -3269,13 +3299,18 @@ class FamilyHubLiveEditor extends HTMLElement {
 
 class FamilyHubLive extends HTMLElement {
   static getConfigElement() { return document.createElement(CARD+'-editor'); }
-  static getStubConfig() { return {type:'custom:'+CARD, calendars:[], actions:[], widgets:[]}; }
+  static getStubConfig() { return {type:'custom:'+CARD, actions:[], widgets:[]}; }
 
   setConfig(config) {
+    this.cardConfig = config;
+    this.renderConfig();
+  }
+
+  renderConfig() {
     this.view?.stop();
     this.profilesView?.stop();
     this.configWarnings = [];
-    this.config = normalizeConfig(config, this.configWarnings);
+    this.config = normalizeConfig(withCalendarSettings(this.cardConfig, this.calendarSettings), this.configWarnings);
     const calendars = new Set(this.config.calendars);
     this.hiddenCalendars = new Set(this.config.show_legend
       ? [...(this.hiddenCalendars ?? [])].filter(id => calendars.has(id)) : []);
@@ -3294,6 +3329,22 @@ class FamilyHubLive extends HTMLElement {
     this.view.loadCalendar();
   }
 
+  async refreshCalendarSettings() {
+    const hass = this.hass;
+    if (!hass?.callWS) return;
+    const request = {};
+    this.calendarSettingsRequest = request;
+    try {
+      const rows = await hass.callWS({type:'family_hub/calendar_settings'});
+      if (this.calendarSettingsRequest !== request || !this.isConnected ||
+          JSON.stringify(rows ?? null) === JSON.stringify(this.calendarSettings ?? null)) return;
+      this.calendarSettings = rows;
+      if (this.cardConfig) this.renderConfig();
+    } catch {
+      // Older integration versions do not register this command.
+    }
+  }
+
   get hass() { return this._hass; }
   set hass(hass) {
     const first = !this._hass;
@@ -3301,6 +3352,7 @@ class FamilyHubLive extends HTMLElement {
     this._hass = hass;
     this.profilesView?.refresh();
     this.view?.updateEntities();
+    if (first && this.isConnected) this.refreshCalendarSettings();
     if (first || zoneChanged) this.view?.loadCalendar();
     else this.view?.startWeather();
   }
@@ -3312,10 +3364,15 @@ class FamilyHubLive extends HTMLElement {
       this.profilesView = mountProfiles(this.shadowRoot,this);
       this.profilesView.refresh();
     }
-    this.refreshTimer = setInterval(() => this.view?.loadCalendar(), 5 * 60 * 1000);
+    this.refreshCalendarSettings();
+    this.refreshTimer = setInterval(() => {
+      this.refreshCalendarSettings();
+      this.view?.loadCalendar();
+    }, 5 * 60 * 1000);
   }
   disconnectedCallback() {
     clearInterval(this.refreshTimer);
+    this.calendarSettingsRequest = undefined;
     this.profilesView?.stop();
     this.profilesView = undefined;
     this.view?.stop();

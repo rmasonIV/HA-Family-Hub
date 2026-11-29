@@ -379,3 +379,24 @@ test('the Profiles ribbon shares avatar identities with the dialog', async t => 
   assert.equal(await collapsed.isVisible(), false);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 });
+
+test('integration calendars leave pins and colors editable on the dashboard', async t => {
+  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:1280,height:800}});
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const demoUrl = pathToFileURL(join(__dirname, 'live.html'));
+  demoUrl.search = '?managed-calendars';
+  await page.goto(demoUrl.href);
+  await page.locator('.legend-label', {hasText:'Family plans'}).waitFor();
+  assert.deepEqual(await page.locator('.legend-label').allTextContents(), [
+    'School & activities','Family plans','Dinner'
+  ]);
+  await page.getByText('Preview card settings').click();
+  assert.equal(await page.getByRole('button', {name:'Remove School & activities'}).count(), 0);
+  await page.getByRole('checkbox', {name:'Pin School & activities to legend'}).uncheck();
+  await page.getByRole('button', {name:/Other/}).click();
+  await page.locator('#other-calendars').getByText('School & activities').waitFor();
+  assert.deepEqual(errors, []);
+});

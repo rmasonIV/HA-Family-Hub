@@ -17,6 +17,7 @@ from homeassistant.components.calendar.const import DATA_COMPONENT
 from homeassistant.util import dt as dt_util
 import voluptuous as vol
 
+from . import calendar_settings
 from .const import DOMAIN, PERMISSION_EDIT_EVENT
 from .chores_websocket_api import _has_permission
 
@@ -151,13 +152,16 @@ def _access(hass, connection):
     if not _has_permission(runtime, connection, PERMISSION_EDIT_EVENT):
         return options, runtime, {}
     calendars = {}
-    for entity_id in options.get("calendars", []):
+    for entity_id in calendar_settings.targets(entry.options, "assistant", options.get("calendars", [])):
         state = hass.states.get(entity_id)
         if (writable(state) and state.state not in ("unknown", "unavailable")
                 and connection.user.permissions.check_entity(entity_id, POLICY_CONTROL)
                 and connection.user.permissions.check_entity(entity_id, POLICY_READ)):
             calendars[entity_id] = state.name
-    return options, runtime, calendars
+    default = options.get("default_calendar", "")
+    if calendar_settings.rows(entry.options) is not None:
+        default = options.get("managed_default_calendar", default)
+    return {**options, "default_calendar": default if default in calendars else ""}, runtime, calendars
 
 
 @websocket_api.websocket_command({vol.Required("type"): "family_hub/assistant/status"})

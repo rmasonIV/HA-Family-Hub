@@ -162,8 +162,11 @@ async def ws_read(hass, connection, msg):
         return
     operation = msg["operation"]
     if operation == "settings":
+        url, group = settings.get("url") or "", settings.get("group") or ""
+        if not valid_link(url, group):
+            url, group = "", ""
         connection.send_result(msg["id"], {
-            "calendar": calendar, "url": settings.get("url"), "group": settings.get("group"),
+            "calendar": calendar, "url": url, "group": group,
             "browse": bool(settings.get("browse")),
         })
         return

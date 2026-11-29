@@ -24,6 +24,7 @@ from . import (
     _restore_settings_history_snapshot,
     assistant,
     briefing,
+    calendar_settings,
     mealie_read,
     school_lunch,
     store as chores_store,
@@ -591,13 +592,128 @@ class FamilyHubOptionsFlow(config_entries.OptionsFlow):
         return self.async_show_menu(
             step_id="init",
             menu_options=[
-                "settings", "ai_briefing", "school_lunch", "mealie", "family_assistant", "reminders", "test_notify", "upcoming", "restore_backup",
+                "settings", "calendar_management", "ai_briefing", "school_lunch", "mealie", "family_assistant", "reminders", "test_notify", "upcoming", "restore_backup",
             ],
         )
 
     # Home Assistant's own "Configure" button (Settings -> Devices & Services -> Family Hub -> Configure) already opens this options flow's menu
     async def async_step_settings(self, user_input: dict[str, Any] | None = None):
         return self.async_show_form(step_id="settings", data_schema=vol.Schema({}))
+
+    def _calendar_rows(self):
+        options = self.config_entry.options
+        saved = options.get(calendar_settings.OPTION, {})
+        if "rows" in saved:
+            return list(saved["rows"])
+        # Start with existing AI selections. Dashboard YAML may differ per card.
+        context = options.get(briefing.OPTION, {}).get(briefing.CONF_CALENDARS, [])
+        writable = options.get(assistant.OPTION, {}).get("calendars", [])
+        return [
+            {"entity": entity, "display": False, "briefing": entity in context,
+             "assistant": entity in writable}
+            for entity in dict.fromkeys([*context, *writable])
+        ]
+
+    def _save_calendar_rows(self, rows, *, enabled=None):
+        options = dict(self.config_entry.options)
+        saved = options.get(calendar_settings.OPTION, {})
+        options[calendar_settings.OPTION] = {
+            "enabled": saved.get("enabled", False) if enabled is None else enabled,
+            "rows": rows,
+        }
+        return self.async_create_entry(title="", data=options)
+
+    async def async_step_calendar_management(self, user_input=None):
+        return self.async_show_menu(
+            step_id="calendar_management",
+            menu_options=["calendar_source", "calendar_add", "calendar_select"],
+        )
+
+    async def async_step_calendar_source(self, user_input=None):
+        if user_input is not None:
+            return self._save_calendar_rows(self._calendar_rows(), enabled=user_input["enabled"])
+        return self.async_show_form(
+            step_id="calendar_source",
+            data_schema=vol.Schema({
+                vol.Required("enabled", default=calendar_settings.rows(self.config_entry.options) is not None):
+                    selector.BooleanSelector(),
+            }),
+        )
+
+    async def async_step_calendar_select(self, user_input=None):
+        rows = self._calendar_rows()
+        if not rows:
+            return await self.async_step_calendar_add()
+        if user_input is not None:
+            self._selected_calendar = user_input["entity"]
+            return await self.async_step_calendar_edit()
+        return self.async_show_form(
+            step_id="calendar_select",
+            data_schema=vol.Schema({
+                vol.Required("entity"): selector.SelectSelector(selector.SelectSelectorConfig(options=[
+                    {"value": row["entity"],
+                     "label": f"{index}. {row.get('name') or row['entity']} ({row['entity']})"}
+                    for index, row in enumerate(rows, 1)
+                ])),
+            }),
+        )
+
+    async def async_step_calendar_add(self, user_input=None):
+        return self._calendar_form("calendar_add", user_input)
+
+    async def async_step_calendar_edit(self, user_input=None):
+        return self._calendar_form("calendar_edit", user_input, self._selected_calendar)
+
+    def _calendar_form(self, step, user_input, selected=None):
+        rows = self._calendar_rows()
+        existing = next((row for row in rows if row["entity"] == selected), None)
+        if selected and existing is None:
+            return self.async_abort(reason="calendar_changed")
+        errors = {}
+        if user_input is not None:
+            remaining = [row for row in rows if row["entity"] != selected]
+            if selected and user_input.get("remove"):
+                return self._save_calendar_rows(remaining)
+            entity = user_input["entity"]
+            color = user_input.get("color", "").strip()
+            if not re.fullmatch(r"calendar\.[a-z0-9_]+", entity) or (
+                entity != selected and not self.hass.states.get(entity)
+            ):
+                errors["entity"] = "calendar_invalid"
+            elif any(row["entity"] == entity for row in remaining):
+                errors["entity"] = "calendar_duplicate"
+            if color and not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+                errors["color"] = "calendar_color"
+            if user_input["assistant"] and not assistant.writable(self.hass.states.get(entity)):
+                # Retain an existing selection during provider outages. Runtime
+                # permission and capability checks still apply on every write.
+                if entity != selected or not existing.get("assistant"):
+                    errors["assistant"] = "assistant_writable_required"
+            if not errors:
+                row = {
+                    "entity": entity, "name": user_input.get("name", "").strip()[:120], "color": color,
+                    **{field: user_input[field] for field in ("display", "briefing", "assistant")},
+                }
+                remaining.insert(int(user_input["position"]) - 1, row)
+                return self._save_calendar_rows(remaining)
+        end = len(rows) if selected else len(rows) + 1
+        position = rows.index(existing) + 1 if existing else end
+        schema = vol.Schema({
+            vol.Required("entity"): selector.EntitySelector(selector.EntitySelectorConfig(domain="calendar")),
+            vol.Optional("name"): selector.TextSelector(),
+            vol.Optional("color"): selector.TextSelector(),
+            vol.Required("display", default=True): selector.BooleanSelector(),
+            vol.Required("briefing", default=False): selector.BooleanSelector(),
+            vol.Required("assistant", default=False): selector.BooleanSelector(),
+            vol.Required("position", default=str(position)): selector.SelectSelector(
+                selector.SelectSelectorConfig(options=[str(index) for index in range(1, end + 1)])
+            ),
+            **({vol.Required("remove", default=False): selector.BooleanSelector()} if selected else {}),
+        })
+        return self.async_show_form(
+            step_id=step, errors=errors,
+            data_schema=self.add_suggested_values_to_schema(schema, user_input or existing or {}),
+        )
 
     async def async_step_school_lunch(self, user_input: dict[str, Any] | None = None):
         """Configure the school menu and the briefing's optional date scope."""
@@ -703,47 +819,67 @@ class FamilyHubOptionsFlow(config_entries.OptionsFlow):
     async def async_step_family_assistant(self, user_input: dict[str, Any] | None = None):
         """Configure the provider and explicit calendar write allowlist."""
         saved = self.config_entry.options.get(assistant.OPTION, {})
+        managed = calendar_settings.rows(self.config_entry.options) is not None
         errors = {}
         if user_input is not None:
-            calendars = list(dict.fromkeys(user_input.get("calendars", [])))
+            legacy = saved.get("calendars", []) if managed else list(dict.fromkeys(user_input.get("calendars", [])))
+            calendars = calendar_settings.targets(self.config_entry.options, "assistant", legacy)
             ai_task = user_input.get("ai_task")
             default = user_input.get("default_calendar")
             if user_input["enabled"]:
                 if not ai_task or not ai_task.startswith("ai_task.") or not self.hass.states.get(ai_task):
                     errors["ai_task"] = "assistant_task_required"
-                if not calendars or any(not assistant.writable(self.hass.states.get(entity)) for entity in calendars):
-                    errors["calendars"] = "assistant_writable_required"
+                if not any(assistant.writable(self.hass.states.get(entity)) for entity in calendars) or (
+                    not managed and any(not assistant.writable(self.hass.states.get(entity)) for entity in calendars)
+                ):
+                    errors["base" if managed else "calendars"] = "assistant_writable_required"
                 if default and default not in calendars:
                     errors["default_calendar"] = "assistant_default_not_allowed"
             if not errors:
+                settings = {**saved, **user_input, "calendars": legacy, "default_calendar": default or ""}
+                if managed:
+                    settings["managed_default_calendar"] = default or ""
+                    settings["default_calendar"] = saved.get("default_calendar", "")
                 return self.async_create_entry(title="", data={
-                    **self.config_entry.options, assistant.OPTION: {**user_input, "calendars": calendars},
+                    **self.config_entry.options, assistant.OPTION: settings,
                 })
+        defaults = dict(saved) if user_input is None else user_input
+        if managed and user_input is None:
+            default = defaults.pop("managed_default_calendar", defaults.get("default_calendar"))
+            defaults["default_calendar"] = default if default in calendar_settings.targets(
+                self.config_entry.options, "assistant", []
+            ) else ""
         schema = vol.Schema({
             vol.Required("enabled", default=False): selector.BooleanSelector(),
             vol.Optional("ai_task"): selector.EntitySelector(selector.EntitySelectorConfig(domain="ai_task")),
-            vol.Optional("calendars"): selector.EntitySelector(
+            **({vol.Optional("calendars"): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="calendar", multiple=True)
-            ),
-            vol.Optional("default_calendar"): selector.EntitySelector(selector.EntitySelectorConfig(domain="calendar")),
+            )} if not managed else {}),
+            vol.Optional("default_calendar"): selector.EntitySelector(selector.EntitySelectorConfig(
+                domain="calendar", include_entities=calendar_settings.targets(
+                    self.config_entry.options, "assistant", []
+                ) if managed else None,
+            )),
         })
         return self.async_show_form(
             step_id="family_assistant",
-            data_schema=self.add_suggested_values_to_schema(schema, saved if user_input is None else user_input),
+            data_schema=self.add_suggested_values_to_schema(schema, defaults),
             errors=errors,
         )
 
     async def async_step_ai_briefing(self, user_input: dict[str, Any] | None = None):
         """Select the entities used by the optional daily briefing."""
         saved = self.config_entry.options.get(briefing.OPTION, {})
+        managed = calendar_settings.rows(self.config_entry.options) is not None
         errors = {}
         if user_input is not None:
-            calendars = user_input.get(briefing.CONF_CALENDARS, [])
+            legacy = saved.get(briefing.CONF_CALENDARS, []) if managed else user_input.get(briefing.CONF_CALENDARS, [])
+            calendars = calendar_settings.targets(self.config_entry.options, "briefing", legacy)
             ai_task = user_input.get(briefing.CONF_AI_TASK)
             weather = user_input.get(briefing.CONF_WEATHER)
             if user_input[briefing.CONF_ENABLED]:
                 if not calendars:
-                    errors[briefing.CONF_CALENDARS] = "briefing_calendars_required"
+                    errors["base" if managed else briefing.CONF_CALENDARS] = "briefing_calendars_required"
                 if not ai_task:
                     errors[briefing.CONF_AI_TASK] = "briefing_ai_task_required"
             for field, domain, entities in (
@@ -763,7 +899,7 @@ class FamilyHubOptionsFlow(config_entries.OptionsFlow):
             if not errors:
                 settings = {
                     **user_input,
-                    briefing.CONF_CALENDARS: list(dict.fromkeys(calendars)),
+                    briefing.CONF_CALENDARS: list(dict.fromkeys(legacy)),
                     briefing.CONF_TIME: schedule.isoformat(),
                 }
                 return self.async_create_entry(
@@ -773,9 +909,9 @@ class FamilyHubOptionsFlow(config_entries.OptionsFlow):
         defaults = user_input if user_input is not None else saved
         schema = vol.Schema({
             vol.Required(briefing.CONF_ENABLED, default=False): selector.BooleanSelector(),
-            vol.Optional(briefing.CONF_CALENDARS): selector.EntitySelector(
+            **({vol.Optional(briefing.CONF_CALENDARS): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="calendar", multiple=True)
-            ),
+            )} if not managed else {}),
             vol.Optional(briefing.CONF_AI_TASK): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="ai_task")
             ),

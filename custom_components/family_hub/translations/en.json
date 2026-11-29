@@ -118,7 +118,7 @@
       },
       "ai_briefing": {
         "title": "AI Briefing",
-        "description": "Set up a Home Assistant AI Task provider first. Select the calendars that Family Hub can summarize. The selected provider receives event times and any details enabled below. Cloud providers process this data outside Home Assistant.",
+        "description": "Set up a Home Assistant AI Task provider first. Choose the calendars that Family Hub can summarize here, or in Calendars when using the shared list. The selected provider receives event times and any details enabled below. Cloud providers process this data outside Home Assistant.",
         "data": {
           "enabled": "Enable AI Briefing",
           "calendars": "Calendars to summarize",
@@ -129,12 +129,60 @@
           "include_locations": "Include event locations"
         }
       },
+      "calendar_management": {
+        "title": "Calendars",
+        "description": "Manage the shared list used by Family Hub Live, AI Briefing and Event Assistant.",
+        "menu_options": {
+          "calendar_source": "Choose calendar source",
+          "calendar_add": "Add a calendar",
+          "calendar_select": "Edit, reorder or remove a calendar"
+        }
+      },
+      "calendar_source": {
+        "title": "Calendar source",
+        "description": "Enable the shared calendar list after adding your calendars and checking their roles. Existing dashboard YAML calendar lists continue to override the shared display list.",
+        "data": {
+          "enabled": "Use the integration calendar list"
+        }
+      },
+      "calendar_add": {
+        "title": "Add a calendar",
+        "data": {
+          "entity": "Calendar entity",
+          "name": "Display name (optional)",
+          "color": "Color in #RRGGBB format (optional)",
+          "display": "Display in Family Hub Live",
+          "briefing": "Include in AI Briefing context",
+          "assistant": "Allow in Event Assistant",
+          "position": "Position in calendar list"
+        }
+      },
+      "calendar_select": {
+        "title": "Choose a calendar to edit",
+        "data": {
+          "entity": "Calendar entry"
+        }
+      },
+      "calendar_edit": {
+        "title": "Edit, reorder or remove calendar",
+        "data": {
+          "entity": "Calendar entity",
+          "name": "Display name (optional)",
+          "color": "Color in #RRGGBB format (optional)",
+          "display": "Display in Family Hub Live",
+          "briefing": "Include in AI Briefing context",
+          "assistant": "Allow in Event Assistant",
+          "position": "Position in calendar list",
+          "remove": "Remove this calendar when submitted"
+        }
+      },
       "init": {
         "title": "Family Hub",
-        "description": "Choose Family Assistant or AI Briefing in the Configure menu. For calendars, layout, and appearance, edit the Family Hub Live card on your dashboard using the visual editor or YAML.",
+        "description": "Manage calendars, Mealie and AI settings in this menu. Set dashboard layout and appearance in the Family Hub Live card editor or YAML.",
         "menu_options": {
           "settings": "Family Hub Settings",
           "ai_briefing": "AI Briefing",
+          "calendar_management": "Calendars",
           "mealie": "Mealie",
           "school_lunch": "School Lunch",
           "family_assistant": "Family Assistant",
@@ -148,7 +196,7 @@
       },
       "settings": {
         "title": "Family Hub Settings",
-        "description": "Choose Family Assistant or AI Briefing in the Configure menu. For calendars, layout, and appearance, edit the Family Hub Live card on your dashboard using the visual editor or YAML."
+        "description": "Manage calendars, Mealie and AI settings in this menu. Set dashboard layout and appearance in the Family Hub Live card editor or YAML."
       },
       "grocy": {
         "title": "Grocy",
@@ -225,6 +273,7 @@
       }
     },
     "abort": {
+      "calendar_changed": "That calendar entry was removed. Open Calendars again to refresh the list.",
       "update_installed": "Installed version {version}. Restart Home Assistant (Settings > System > Restart) to finish loading the update.",
       "test_sent": "Test notification sent to {target}. If it didn't arrive, check that device/service directly in Developer Tools > Actions, or check its own connectivity/registration (e.g. the Home Assistant Companion app on the phone) - Family Hub only hands off to the service, it doesn't control delivery from there.",
       "no_backups": "No Settings-history snapshots exist yet - Family Hub takes the first one automatically at the next midnight or noon, or right away with Back up now in the calendar card's Settings > Developer tools. If you need to recover sooner, use a full Home Assistant backup instead (Settings > System > Backups).",
@@ -234,6 +283,9 @@
       "feature_disabled": "This feature is disabled in this Family Hub version."
     },
     "error": {
+      "calendar_invalid": "Select an existing Home Assistant calendar entity.",
+      "calendar_duplicate": "That entity is already in the shared calendar list.",
+      "calendar_color": "Enter a color in #RRGGBB format or leave this blank.",
       "mealie_calendar": "Select a loaded Mealie Dinner calendar.",
       "mealie_link": "Enter a valid HTTP or HTTPS URL and a group slug, or clear both fields.",
       "mealie_unavailable": "Home Assistant could not read the meal plan. Check the Mealie integration and its credentials.",
