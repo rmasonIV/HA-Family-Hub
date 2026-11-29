@@ -581,9 +581,10 @@ test('shared display settings filter account choices without changing profile li
       await profiles.getByText(/saved shared display account is no longer eligible/).waitFor();
       await profiles.getByText(/Add an active, non-admin Home Assistant user/).waitFor();
     }
-    await profiles.getByText('Add profile',{exact:true}).click();
-    await profiles.getByText('More options',{exact:true}).click();
-    const profileLink = profiles.locator('select[name=ha_user_id]:visible');
+    const addProfile = profiles.locator('[data-disclosure="new-profile"]');
+    await addProfile.getByText('Add profile',{exact:true}).click();
+    await addProfile.getByText('More options',{exact:true}).click();
+    const profileLink = addProfile.getByLabel('Linked Home Assistant account');
     assert.deepEqual(await profileLink.locator('option').allTextContents(), ['None','Demo administrator','Shared display']);
   }
 });
