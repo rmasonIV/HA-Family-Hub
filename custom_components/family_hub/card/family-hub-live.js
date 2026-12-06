@@ -231,6 +231,8 @@ function normalizeConfig(input, warnings = []) {
     school_lunch_mode:option('school_lunch_mode', ['automatic','today','next']),
     school_lunch_transition:validTransition ? transition : '15:00',
     school_lunch_day_panel:config.school_lunch_day_panel === true,
+    event_assistant_voice:config.event_assistant_voice === true,
+    event_assistant_pipeline:typeof config.event_assistant_pipeline === "string" ? config.event_assistant_pipeline.trim() : "",
     profiles:config.profiles === true,
     actions:list('actions', id => isEntityId(id) && Object.hasOwn(ACTIONS,domainOf(id)) && id, MAX_ITEMS),
     widgets:list('widgets', widgetKey, MAX_ITEMS),
@@ -645,6 +647,9 @@ button{font:inherit;cursor:pointer}.device button{border:0;border-radius:8px;bac
 #assistant-dialog label{display:grid;gap:5px;margin-block:12px}
 #assistant-dialog textarea,#assistant-dialog select{font:inherit;padding:8px;min-width:0}
 #assistant-dialog [hidden]{display:none!important}
+#assistant-voice{display:flex;align-items:center;gap:8px;margin-block:8px;flex-wrap:wrap}
+#assistant-mic{min-height:44px;display:inline-flex;align-items:center;gap:6px}
+#assistant-mic[aria-pressed="true"]{color:var(--error-color,#b91c1c)}
 #assistant-preview{white-space:pre-wrap;overflow-wrap:anywhere;margin-block:12px}
 .assistant-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 #calendar-status:empty{display:none} button:disabled{cursor:default;opacity:.55}
@@ -798,6 +803,7 @@ ${decorated ? `<div class="calendar-surround" data-frame="${frame}" data-seasona
   <label id="assistant-request-label">Describe the event
     <textarea id="assistant-request" rows="3" maxlength="1000" placeholder="Soccer practice Thursday at 6 PM for 90 minutes"></textarea>
   </label>
+  <div id="assistant-voice" hidden><button class="action-button" type="button" id="assistant-mic" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11Z"/></svg><span>Dictate</span></button><span id="assistant-voice-status" role="status" aria-live="polite"></span></div>
   <label id="assistant-calendar-label">Calendar<select id="assistant-calendar"></select></label>
   <div id="assistant-preview" hidden></div>
   <p id="assistant-status" role="status" aria-live="polite"></p>
@@ -939,6 +945,183 @@ ${decorated ? '</div>' : ''}
 </main>`;
 };
 
+// Shared STT-only session: no conversation or TTS, no new credentials.
+// HA's native frontend prefixes each PCM chunk with the assigned binary handler ID.
+function assistAudioFrame(handler, samples = []) {
+  const bytes = new Uint8Array(1 + samples.length * 2);
+  bytes[0] = handler;
+  const view = new DataView(bytes.buffer);
+  for (let i = 0; i < samples.length; i++) {
+    const value = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(1 + 2 * i, Math.round(value * (value < 0 ? 32768 : 32767)), true);
+  }
+  return bytes;
+}
+
+class AssistDictation {
+  constructor(connection, pipeline, onState, onText) {
+    Object.assign(this, {connection, pipeline, onState, onText});
+    this.active = true;
+    this.pending = [];
+  }
+
+  async start() {
+    try {
+      if (!window.isSecureContext) throw new Error('Microphone requires HTTPS or localhost.');
+      if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext)
+        throw new Error('Microphone capture is unavailable in this browser.');
+      this.socket = this.connection?.socket;
+      if (!this.socket || this.socket.readyState !== 1 || !this.connection.subscribeMessage)
+        throw new Error('Home Assistant connection is unavailable.');
+      this.connectionLost = () => this.finish('Home Assistant connection lost. Try again.');
+      this.connection.addEventListener?.('disconnected', this.connectionLost);
+      this.onState('starting', 'Allow microphone access…');
+      this.timer = setTimeout(() => this.finish('Microphone or transcription timed out.'), 60000);
+      this.context = new AudioContext();
+      const stream = await navigator.mediaDevices.getUserMedia({audio:{channelCount:1}});
+      if (!this.active) { stream.getTracks().forEach(track => track.stop()); return; }
+      this.stream = stream;
+      stream.getTracks().forEach(track => track.addEventListener('ended', () => {
+        if (this.active && !this.stopping) this.finish('Microphone disconnected.');
+      }));
+      this.source = this.context.createMediaStreamSource(stream);
+      // Use the standard AudioWorklet path when available. The inline module keeps the
+      // HACS card self-contained; older browsers/CSP may require the Web Audio fallback.
+      const capture = samples => {
+        if (!this.active || this.stopping) return;
+        try {
+          if (this.ready) this.send(samples);
+          else if (this.pending.length < 1500) this.pending.push(new Float32Array(samples));
+          else this.finish('Speech-to-text did not start in time.');
+        } catch { this.finish('Audio connection lost. Try again.'); }
+      };
+      if (this.context.audioWorklet && window.AudioWorkletNode) {
+        const url = URL.createObjectURL(new Blob([`
+          class FamilyHubCapture extends AudioWorkletProcessor {
+            process(inputs) {
+              const channel = inputs[0]?.[0];
+              if (channel) this.port.postMessage(channel);
+              return true;
+            }
+          }
+          registerProcessor('family-hub-capture', FamilyHubCapture);
+        `], {type:'text/javascript'}));
+        try {
+          await this.context.audioWorklet.addModule(url);
+          if (!this.active) return;
+          this.node = new AudioWorkletNode(this.context, 'family-hub-capture');
+          this.node.port.onmessage = event => capture(event.data);
+        } catch {
+          if (!this.active) return;
+        } finally { URL.revokeObjectURL(url); }
+      }
+      if (!this.node) {
+        this.node = this.context.createScriptProcessor(2048, 1, 1);
+        this.node.onaudioprocess = event => capture(event.inputBuffer.getChannelData(0));
+      }
+      this.source.connect(this.node);
+      this.node.connect(this.context.destination); // silent output, no microphone playback
+      await this.context.resume();
+      if (!this.active) return;
+      const unsubscribe = await this.connection.subscribeMessage(event => this.event(event), {
+        type:'assist_pipeline/run', start_stage:'stt', end_stage:'stt',
+        input:{sample_rate:this.context.sampleRate},
+        ...(this.pipeline ? {pipeline:this.pipeline} : {})
+      }, {resubscribe:false});
+      if (!this.active) this.unsubscribeSafely(unsubscribe);
+      else this.unsubscribe = unsubscribe;
+    } catch (error) {
+      const messages = {NotAllowedError:'Microphone permission denied.', NotFoundError:'No microphone found.',
+        NotReadableError:'Microphone is unavailable or in use.', SecurityError:'Microphone permission denied.'};
+      this.finish(messages[error?.name] || error?.message || 'Could not start speech-to-text.');
+    }
+  }
+
+  send(samples) {
+    if (this.socket.readyState !== 1 || this.connection.socket !== this.socket)
+      throw new Error('Connection lost');
+    this.socket.send(assistAudioFrame(this.handler, samples));
+  }
+
+  event(event) {
+    if (!this.active) return;
+    try {
+      switch (event.type) {
+        case 'run-start':
+          this.handler = event.data?.runner_data?.stt_binary_handler_id;
+          if (!Number.isInteger(this.handler) || this.handler < 0 || this.handler > 255)
+            this.finish('Speech-to-text is unavailable for this pipeline.');
+          break;
+        case 'stt-start':
+          if (!Number.isInteger(this.handler)) throw new Error('Missing audio handler');
+          this.ready = true;
+          for (const samples of this.pending) this.send(samples);
+          this.pending = [];
+          if (this.stopping) this.endStream();
+          else this.onState('listening', 'Listening… tap to stop.');
+          break;
+        case 'stt-end': {
+          const text = event.data?.stt_output?.text?.trim();
+          this.handler = undefined;
+          this.finish(text ? 'Transcription complete.' : 'No speech recognized. Try again.');
+          if (text) this.onText(text);
+          break;
+        }
+        case 'error':
+          this.finish(event.data?.message || 'Speech-to-text failed. Check your Assist pipeline.');
+          break;
+        case 'run-end':
+          this.finish('No speech recognized. Try again.');
+          break;
+      }
+    } catch { this.finish('Audio connection lost. Try again.'); }
+  }
+
+  stop() {
+    if (!this.active || this.stopping) return;
+    this.stopping = true;
+    this.releaseAudio();
+    this.onState('processing', 'Transcribing…');
+    if (this.ready) {
+      try { this.endStream(); } catch { this.finish('Audio connection lost. Try again.'); }
+    }
+  }
+
+  endStream() {
+    if (Number.isInteger(this.handler)) {
+      this.send([]);
+      this.handler = undefined;
+    }
+  }
+
+  releaseAudio() {
+    this.stream?.getTracks().forEach(track => track.stop());
+    this.stream = undefined;
+    if (this.node?.port) this.node.port.onmessage = null;
+    if (this.node) this.node.onaudioprocess = null;
+    this.node?.disconnect();
+    this.source?.disconnect();
+    if (this.context && this.context.state !== 'closed') this.context.close().catch(() => {});
+    this.node = this.source = this.context = undefined;
+  }
+
+  unsubscribeSafely(unsubscribe) {
+    Promise.resolve().then(() => unsubscribe?.()).catch(() => {});
+  }
+
+  finish(message = '') {
+    if (!this.active) return;
+    this.active = false;
+    clearTimeout(this.timer);
+    if (this.connectionLost) this.connection.removeEventListener?.('disconnected', this.connectionLost);
+    try { this.endStream(); } catch { /* connection already closed */ }
+    this.releaseAudio();
+    this.pending = [];
+    this.unsubscribeSafely(this.unsubscribe);
+    this.onState('idle', message);
+  }
+}
+
 function mountAssistant(root, host, reloadCalendar) {
   const el = id => root.getElementById('assistant-' + id);
   const dialog = el('dialog');
@@ -954,6 +1137,40 @@ function mountAssistant(root, host, reloadCalendar) {
   let session = 0;
   let statusRequest = 0;
   let saving = false;
+  let dictation;
+  const mic = el('mic');
+  const voiceStatus = el('voice-status');
+  let voiceState = 'idle';
+  function voiceUI(state, message) {
+    voiceState = state;
+    mic.disabled = state === 'processing' || state === 'starting';
+    mic.setAttribute('aria-pressed', String(state === 'listening'));
+    mic.querySelector('path').setAttribute('d', state === 'listening' ? 'M6 6h12v12H6z' : 'M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11Z');
+    mic.querySelector('span').textContent = state === 'listening' ? 'Stop dictation' : 'Dictate';
+    voiceStatus.textContent = message;
+    propose.disabled = state !== 'idle';
+  }
+  function cancelVoice() {
+    dictation?.finish();
+    dictation = undefined;
+  }
+  mic.addEventListener('click', () => {
+    if (voiceState === 'listening') { dictation.stop(); return; }
+    if (voiceState !== 'idle' || !dialog.open) return;
+    const current = session;
+    cancelVoice();
+    dictation = new AssistDictation(host.hass?.connection, host.config.event_assistant_pipeline,
+      (state, message) => { if (session === current && dialog.open) voiceUI(state, message); },
+      text => {
+        if (session !== current || !dialog.open) return;
+        const combined = [request.value.trimEnd(), text].filter(Boolean).join(' ');
+        request.value = combined.slice(0, request.maxLength);
+        if (combined.length > request.maxLength) voiceStatus.textContent = 'Description limit reached; transcription shortened.';
+        request.dispatchEvent(new Event('input', {bubbles:true}));
+        request.focus();
+      });
+    dictation.start();
+  });
 
   const call = (action, data = {}) => host.hass.callWS({type:'family_hub/assistant/' + action, ...data});
   const messages = {
@@ -987,6 +1204,7 @@ function mountAssistant(root, host, reloadCalendar) {
   function setPreview(active) {
     preview.hidden = confirm.hidden = edit.hidden = !active;
     el('request-label').hidden = el('calendar-label').hidden = propose.hidden = active;
+    el('voice').hidden = active || !host.config.event_assistant_voice;
     if (!active) preview.textContent = '';
   }
 
@@ -1010,6 +1228,8 @@ function mountAssistant(root, host, reloadCalendar) {
       calendar.append(option);
     }
     const ready = calendars.length > 0 && availability?.configured;
+    voiceUI('idle', '');
+    el('voice').hidden = !ready || !host.config.event_assistant_voice;
     propose.disabled = !ready;
     confirm.disabled = false;
     el('request-label').hidden = el('calendar-label').hidden = propose.hidden = !ready;
@@ -1019,13 +1239,14 @@ function mountAssistant(root, host, reloadCalendar) {
   });
 
   propose.addEventListener('click', async () => {
+    if (voiceState !== 'idle') return;
     if (!request.value.trim()) {
       status.textContent = 'Describe the event first.';
       request.focus();
       return;
     }
     const current = session;
-    propose.disabled = request.disabled = calendar.disabled = true;
+    propose.disabled = request.disabled = calendar.disabled = mic.disabled = true;
     status.textContent = 'Preparing event…';
     try {
       const result = await call('propose', {text:request.value, calendar:calendar.value});
@@ -1064,7 +1285,7 @@ function mountAssistant(root, host, reloadCalendar) {
     } catch {
       if (current === session && dialog.open) status.textContent = messages.unavailable;
     } finally {
-      if (current === session) propose.disabled = request.disabled = calendar.disabled = false;
+      if (current === session) propose.disabled = request.disabled = calendar.disabled = mic.disabled = false;
     }
   });
 
@@ -1100,12 +1321,14 @@ function mountAssistant(root, host, reloadCalendar) {
     }
   });
 
-  el('close').addEventListener('click', () => dialog.close());
+  el('close').addEventListener('click', () => { cancelVoice(); dialog.close(); });
   dialog.addEventListener('cancel', event => {
     if (saving) event.preventDefault();
+    else cancelVoice();
   });
   dialog.addEventListener('close', () => {
     session++;
+    cancelVoice();
     discard();
     request.value = '';
     request.disabled = calendar.disabled = confirm.disabled = false;
@@ -1114,6 +1337,7 @@ function mountAssistant(root, host, reloadCalendar) {
   return {refresh, stop() {
     session++;
     statusRequest++;
+    cancelVoice();
     if (dialog.open && !saving) dialog.close();
   }};
 }
@@ -3515,6 +3739,10 @@ class FamilyHubLiveEditor extends HTMLElement {
     const first = !this._hass;
     this._hass = hass;
     if (first && hass.callWS) {
+      hass.callWS({type:'assist_pipeline/pipeline/list'}).then(result => {
+        this.assistPipelines = result?.pipelines ?? [];
+        this.render();
+      }).catch(() => {});
       hass.callWS({type:'family_hub/calendar_settings'}).then(rows => {
         this.calendarSettings = rows;
         this.render();
@@ -3815,6 +4043,31 @@ class FamilyHubLiveEditor extends HTMLElement {
     widgetPicker.onchange = () => save('widget_layout', widgetPicker.value);
     widgetLabel.append('Widget layout ',widgetPicker);
     this.append(widgetLabel);
+    const voice = document.createElement('fieldset');
+    const voiceTitle = document.createElement('legend');
+    voiceTitle.textContent = 'Event Assistant';
+    const voiceLabel = document.createElement('label');
+    const voiceToggle = document.createElement('input');
+    voiceToggle.type = 'checkbox';
+    voiceToggle.checked = normalized.event_assistant_voice;
+    voiceToggle.onchange = () => save('event_assistant_voice', voiceToggle.checked);
+    voiceLabel.append(voiceToggle, ' Enable voice dictation');
+    const pipelineLabel = document.createElement('label');
+    const pipelinePicker = document.createElement('select');
+    pipelinePicker.add(new Option('Preferred Home Assistant pipeline', ''));
+    for (const pipeline of this.assistPipelines ?? []) {
+      if (pipeline.stt_engine && pipeline.id) pipelinePicker.add(new Option(pipeline.name, pipeline.id));
+    }
+    if (normalized.event_assistant_pipeline && !Array.from(pipelinePicker.options).some(option => option.value === normalized.event_assistant_pipeline))
+      pipelinePicker.add(new Option('Configured pipeline (unavailable)', normalized.event_assistant_pipeline));
+    pipelinePicker.value = normalized.event_assistant_pipeline;
+    pipelinePicker.onchange = () => save('event_assistant_pipeline', pipelinePicker.value);
+    pipelineLabel.append('Speech-to-text pipeline ', pipelinePicker);
+    const voiceHint = document.createElement('small');
+    voiceHint.textContent = 'Requires a configured Assist speech-to-text provider and HTTPS or localhost microphone access.';
+    voice.append(voiceTitle, voiceLabel, document.createElement('br'), pipelineLabel, document.createElement('br'), voiceHint);
+    this.append(voice);
+
     const recipesLabel = document.createElement('label');
     const recipesToggle = document.createElement('input');
     recipesToggle.type = 'checkbox';
