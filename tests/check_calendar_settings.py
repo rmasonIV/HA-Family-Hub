@@ -72,6 +72,25 @@ class CalendarSettingsTests(IsolatedAsyncioTestCase):
         self.assertEqual({key: self.entry.options[key] for key in legacy}, legacy)
         self.assertIsNone(calendar_settings.rows(self.entry.options))
 
+    async def test_assistant_form_opens_with_legacy_and_managed_calendars(self):
+        for managed in (False, True):
+            with self.subTest(managed=managed):
+                self.entry.options[calendar_settings.OPTION] = {
+                    "enabled": managed, "rows": [
+                        {"entity": "calendar.google", "assistant": True},
+                        {"entity": "calendar.school", "assistant": False},
+                    ],
+                }
+                form = await self.flow.async_step_family_assistant()
+                self.assertEqual(form["type"], "form")
+                fields = {str(key): value for key, value in form["data_schema"].schema.items()}
+                self.assertEqual("calendars" in fields, not managed)
+                config = fields["default_calendar"].config
+                if managed:
+                    self.assertEqual(config["include_entities"], ["calendar.google"])
+                else:
+                    self.assertNotIn("include_entities", config)
+
     async def test_frontend_scope_and_assistant_permissions(self):
         self.entry.options[calendar_settings.OPTION] = {"enabled": True, "rows": [
             {"entity": "calendar.google", "name": "Family", "color": "#123abc", "display": True,
