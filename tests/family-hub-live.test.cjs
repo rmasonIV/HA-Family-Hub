@@ -1161,6 +1161,170 @@ test('Quick Action names and icons save per entity and appear in both ribbon sta
   assert.equal(find('.quick-preview span').textContent, hass.states[id].attributes.friendly_name);
 });
 
+function voiceSetup(t, options = {}) {
+  const frames = [], commands = [], tracks = [];
+  let callback, processor, unsubscribed = 0;
+  const socket = {readyState:1, send(frame) { frames.push(Array.from(frame)); }};
+  const connection = {socket, async subscribeMessage(cb, command, opts) {
+    if (command.type !== "assist_pipeline/run") return () => {};
+    commands.push(JSON.parse(JSON.stringify(command)));
+    assert.equal(opts.resubscribe, false);
+    callback = cb;
+    return () => { unsubscribed++; };
+  }};
+  const result = setup(t, {calendars:['calendar.family'], event_assistant_voice:true,
+    ...(options.config ?? {})}, {connection, async callWS(message) {
+    if (message.type === 'family_hub/assistant/status') return {visible:true, configured:true, calendars:{'calendar.family':'Family'}};
+    if (message.type === 'assist_pipeline/pipeline/list') return {pipelines:[
+      {id:'local',name:'Local Whisper',stt_engine:'stt.whisper'}, {id:'text',name:'Text only'}]};
+    throw new Error(message.type);
+  }});
+  const {window} = result;
+  window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  window.HTMLDialogElement.prototype.close = function () {
+    this.open = false; this.dispatchEvent(new window.Event('close'));
+  };
+  Object.defineProperty(window, 'isSecureContext', {value:options.secure !== false});
+  Object.defineProperty(window.navigator, 'mediaDevices', {value:{getUserMedia:options.getUserMedia ?? (async () => {
+    const track = {stopped:false, stop() { this.stopped = true; }, addEventListener() {}};
+    tracks.push(track);
+    return {getTracks:() => [track]};
+  })}});
+  window.AudioContext = class {
+    constructor() { this.sampleRate = 16000; this.state = 'running'; this.destination = {}; }
+    createMediaStreamSource() { return {connect(){},disconnect(){}}; }
+    createScriptProcessor() { return processor = {connect(){},disconnect(){}}; }
+    async resume() {}
+    async close() { this.state = 'closed'; }
+  };
+  return {...result, frames, commands, tracks, event:e => callback(e),
+    audio:samples => processor.onaudioprocess({inputBuffer:{getChannelData:() => samples}}),
+    unsubscribed:() => unsubscribed};
+}
+
+test('voice dictation streams framed PCM, stops, appends and preserves manual review', async t => {
+  const {find, frames, commands, tracks, event, audio, unsubscribed} = voiceSetup(t, {config:{event_assistant_pipeline:'local'}});
+  await tick();
+  find('#assistant-open').click();
+  find('#assistant-request').value = 'Volleyball';
+  find('#assistant-mic').click();
+  await tick();
+  assert.deepEqual(commands, [{type:'assist_pipeline/run',start_stage:'stt',end_stage:'stt',input:{sample_rate:16000},pipeline:'local'}]);
+  audio([-1,0,1]);
+  event({type:'run-start',data:{runner_data:{stt_binary_handler_id:7}}});
+  assert.equal(frames.length,0);
+  event({type:'stt-start'});
+  assert.deepEqual(frames[0], [7,0,128,0,0,255,127]);
+  assert.equal(find('#assistant-propose').disabled,true);
+  find('#assistant-mic').click();
+  assert.deepEqual(frames[1],[7]);
+  assert.equal(tracks[0].stopped,true);
+  assert.match(find('#assistant-voice-status').textContent,/Transcribing/);
+  event({type:'stt-end',data:{stt_output:{text:'Thursday at six'}}});
+  await tick();
+  assert.equal(find('#assistant-request').value,'Volleyball Thursday at six');
+  assert.equal(find('#assistant-propose').disabled,false);
+  assert.equal(unsubscribed(),1);
+  find('#assistant-mic').click();
+  await tick();
+  event({type:'run-start',data:{runner_data:{stt_binary_handler_id:8}}});
+  event({type:'stt-start'});
+  event({type:'stt-end',data:{stt_output:{text:'for 90 minutes'}}});
+  assert.equal(find('#assistant-request').value,'Volleyball Thursday at six for 90 minutes');
+  assert.equal(tracks[1].stopped,true);
+});
+
+test('voice cancel releases microphone and ignores late transcript; preferred pipeline is implicit', async t => {
+  const {find, frames, commands, tracks, event, unsubscribed} = voiceSetup(t);
+  await tick();
+  find('#assistant-open').click();
+  find('#assistant-mic').click();
+  await tick();
+  assert.equal('pipeline' in commands[0],false);
+  event({type:'run-start',data:{runner_data:{stt_binary_handler_id:9}}});
+  event({type:'stt-start'});
+  find('#assistant-close').click();
+  event({type:'stt-end',data:{stt_output:{text:'late result'}}});
+  await tick();
+  assert.deepEqual(frames,[[9]]);
+  assert.equal(tracks[0].stopped,true);
+  assert.equal(unsubscribed(),1);
+  find('#assistant-open').click();
+  assert.equal(find('#assistant-request').value,'');
+});
+
+test('disabled voice stays hidden and insecure contexts preserve typing', async t => {
+  const disabled = voiceSetup(t,{config:{event_assistant_voice:false}});
+  const insecure = voiceSetup(t,{secure:false});
+  await tick();
+  disabled.find('#assistant-open').click();
+  assert.equal(disabled.find('#assistant-voice').hidden,true);
+  insecure.find('#assistant-open').click();
+  insecure.find('#assistant-request').value = 'Keep this';
+  insecure.find('#assistant-mic').click();
+  assert.match(insecure.find('#assistant-voice-status').textContent,/HTTPS/);
+  assert.equal(insecure.find('#assistant-request').value,'Keep this');
+  assert.equal(insecure.find('#assistant-propose').disabled,false);
+  assert.equal(insecure.commands.length,0);
+});
+
+test('voice denied permission and STT errors recover without losing text', async t => {
+  const denied = voiceSetup(t,{getUserMedia:async () => { throw Object.assign(new Error('denied'),{name:'NotAllowedError'}); }});
+  const failed = voiceSetup(t);
+  await tick();
+  denied.find('#assistant-open').click();
+  denied.find('#assistant-mic').click();
+  await tick();
+  assert.match(denied.find('#assistant-voice-status').textContent,/permission denied/);
+  assert.equal(denied.find('#assistant-propose').disabled,false);
+  failed.find('#assistant-open').click();
+  failed.find('#assistant-request').value = 'Keep';
+  failed.find('#assistant-mic').click();
+  await tick();
+  failed.event({type:'error',data:{message:'No STT provider'}});
+  assert.equal(failed.find('#assistant-request').value,'Keep');
+  assert.match(failed.find('#assistant-voice-status').textContent,/No STT provider/);
+  assert.equal(failed.tracks[0].stopped,true);
+});
+
+test('voice editor offers preferred and STT pipelines only, preserves config', async t => {
+  const {window,hass} = voiceSetup(t);
+  const editor = window.document.createElement('family-hub-live-editor');
+  editor.setConfig({type:'custom:family-hub-live', calendars:['calendar.family']});
+  editor.hass = hass;
+  await tick();
+  const section = [...editor.querySelectorAll('fieldset')].find(e => e.querySelector('legend').textContent === 'Event Assistant');
+  const picker = section.querySelector('select');
+  assert.deepEqual([...picker.options].map(option=>option.value),['','local']);
+  let saved;
+  editor.addEventListener('config-changed',event => saved = event.detail.config);
+  picker.value = 'local';
+  picker.onchange();
+  assert.equal(saved.event_assistant_pipeline,'local');
+  assert.equal(saved.calendars[0],'calendar.family');
+});
+
+test('voice timeout restores typing and releases resources', async t => {
+  const {window,find,tracks,event,frames} = voiceSetup(t);
+  await tick();
+  let timeout;
+  const original = window.setTimeout.bind(window);
+  window.setTimeout = (fn, delay) => {
+    if (delay === 60000) timeout = fn;
+    return original(fn, delay);
+  };
+  find('#assistant-open').click();
+  find('#assistant-mic').click();
+  await tick();
+  event({type:'run-start',data:{runner_data:{stt_binary_handler_id:3}}});
+  event({type:'stt-start'});
+  timeout();
+  assert.equal(tracks[0].stopped,true);
+  assert.deepEqual(frames,[[3]]);
+  assert.equal(find('#assistant-propose').disabled,false);
+  assert.match(find('#assistant-voice-status').textContent,/timed out/);
+});
+
 test('automatically scoped calendar filters restore only on the same card position', async t => {
   const config = {
     calendars:['calendar.family','calendar.school'],

@@ -34,6 +34,8 @@ Google Calendar, Remote Calendar, Mealie Dinner and sports ICS calendars all use
 
 | Key | Default | Behavior |
 | --- | --- | --- |
+| `event_assistant_voice` | `false` | Show optional microphone dictation in the Event Assistant request field. |
+| `event_assistant_pipeline` | Preferred HA pipeline | Optional Assist pipeline ID with speech-to-text configured. |
 | `calendars` | Shared display list when enabled | Optional ordered list of Home Assistant `calendar.*` IDs for this dashboard. An explicit `[]` shows no calendars. |
 | `calendar_names` | Shared names or Home Assistant friendly names | Map calendar IDs to display names for this dashboard. |
 | `calendar_colors` | Shared colors or rotating palette | Map calendar IDs to quoted six-digit hex colors. The same color appears in the legend, cells, and event details. |
@@ -109,6 +111,26 @@ Past events are lightly dimmed in the calendar, including day details, and retai
 1. Add or configure an **AI Task** in Home Assistant. For a local setup, start with the built-in Ollama integration and choose a model that supports structured output.
 2. Open **Settings → Devices & services → Family Hub Light → Configure → Family Assistant**. Enable Assistant, select the AI Task, choose an optional default, and select writable calendars there or under **Calendars** when using the shared list. A calendar must support Home Assistant's **Create calendar event** action.
 3. In Family Hub Live, select **Add event with Assistant**. Type a request such as “Soccer practice Friday at 6 PM for 90 minutes on Family.” Review the calendar, title, time, and any notes or location. Select **Create event** once the preview is correct.
+
+
+### Optional microphone dictation
+
+In the Live card editor, open **Event Assistant**, enable **Enable voice dictation**, and choose the preferred Home Assistant pipeline or a specific pipeline with speech-to-text. Or use these card YAML options:
+
+```yaml
+type: custom:family-hub-live
+event_assistant_voice: true
+# event_assistant_pipeline: YOUR_PIPELINE_ID
+```
+
+Configure and test speech-to-text in **Settings → Voice assistants** first (for example, existing Wyoming faster-whisper or Home Assistant Cloud). Open **Add event with Assistant**, tap **Dictate**, speak, then tap **Stop dictation** or wait for Assist to finish detecting speech. Transcription is appended to the editable description; repeated dictation preserves existing text up to the 1,000-character limit. You still select **Review event** and then **Create event** manually.
+
+The card uses the authenticated Home Assistant WebSocket and [Assist pipeline API](https://developers.home-assistant.io/docs/voice/pipelines/) with both stages set to speech-to-text. It does not invoke the Assist conversation agent or TTS. Audio is streamed as mono PCM using the browser's actual capture sample rate. The existing Family Assistant AI Task only receives the description when you review it. Audio is not stored by Family Hub; your configured STT provider and any enabled Home Assistant debug recording determine additional processing and retention.
+
+Microphone access requires HTTPS or localhost and a browser permission grant. An ordinary HTTP LAN address may not work even if your USB microphone works in another application. Use a trusted local HTTPS setup; no public internet exposure is required. On denied permission, unavailable pipeline, lost connection, or a one-minute session timeout, continue typing normally. Closing the dialog or removing the card releases the microphone and ignores late results.
+
+For manual validation on your Pi/Firefox: test the preferred and explicit faster-whisper pipelines, stop manually and via silence, repeat dictation, deny microphone permission, dismiss while recording, then review and create an event. Verify the browser's microphone indicator clears after each attempt. These live-hardware checks are separate from the automated simulated pipeline tests.
+
 
 After Home Assistant confirms the save, Family Hub Live shows the event immediately if its calendar and date are visible. Home Assistant refreshes the target calendar in the background, and the card rechecks the calendar for up to a minute if the provider is slow to list the event. The calendar result replaces the temporary display when it arrives. Calendar filters still apply. If the event disappears after the refresh attempts, check the target calendar before submitting it again.
 
