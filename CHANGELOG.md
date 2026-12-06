@@ -1,33 +1,29 @@
-### 2026.11.1.4 — Calendar Experience & Smart Widgets
-
-- Filled, rounded, high-contrast calendar legend labels; existing single-calendar filtering retained with inactive-label feedback.
-- Past events dimmed in week/month/detail rendering while preserving readable event text.
-- Three optional Quick Widgets within the existing four-slot limit: What's next, selectable event Countdown, and Tonight's Dinner (reuses the Mealie event/recipe resolver).
-- No new backend endpoints, third-party calls, credentials, or background polling. Calendar-derived widgets are limited to visible-range cached events; countdown selection is session-local.
-- Security: calendar and recipe text rendered using textContent/escaping, validated card widget types and calendar IDs, existing guarded Mealie links retained.
-- Added regression tests for legend filtering/contrast, past event presentation, countdown and meal-preview handling.
-
 # Family Hub — Changelog
 
-The live changelog, newest first. Entries older than v138 (1.103.0) live
-in [CHANGELOG_ARCHIVE.md](CHANGELOG_ARCHIVE.md).
+Selected changes, newest first. For published release notes and downloads, see
+[GitHub Releases](https://github.com/rmasonIV/HA-Family-Hub/releases). See the
+[release checklist](RELEASE.md) for version and frontend update guidance.
 
-> **Note:** this file's entries currently run through v1.135.4. Everything
-> from v1.136.0 through the current release hasn't been written up here
-> yet — the version number in [manifest.json](custom_components/family_hub/manifest.json)
-> is ahead of this changelog.
+## Unreleased
 
-## Changelog
+- Family Hub Live separates Quick Actions and Profiles startup settings, and can optionally remember calendar visibility in the current browser.
+- Kitchen has a dedicated editor section. School lunch can be configured without using a Quick Widget or connecting Mealie.
+- Added manifest/tag preflight validation for future releases. Current source metadata now matches `2026.11.5.2`; the historical release artifact is unchanged.
 
-### 2026.11.4.3 (unreleased)
+### 2026.11.5.2
+
+- Improved shared and individual chore claims, recurrence, and profile forms. See the [published release notes](https://github.com/rmasonIV/HA-Family-Hub/releases/tag/2026.11.5.2).
+
+### 2026.11.5.1
+
+- Added the opt-in [Kitchen view](live/README.md#kitchen-view) for a phone or wall display. Kitchen can show tonight's dinner, upcoming meals, optional school lunch, and links to Mealie when configured.
+- Recipe details remain read-only and use the existing Mealie permissions. The dashboard device must be able to reach Mealie directly for external links and recipe images.
+
+### 2026.11.5.0
 
 - Family Hub Live can show school lunch from existing Home Assistant sensors in a Quick Widget, a weekly menu, and optional day details. Managed AI Briefing can include a separately enabled, date-filtered menu summary.
 
-### 2026.11.4.2 (unreleased)
-
 - Family Hub Live can pin individual calendars to its one-row legend. Other Calendars shows a visible count and offers individual filters and bulk controls. Pins are saved per card and apply independently of event visibility and AI Briefing.
-
-### 2026.11.4.1 (unreleased)
 
 - An optional recipe browser searches up to 100 matches and pages through the connected Mealie account’s native favorites. Browsing requires opt-in in Family Hub Light and the Live card.
 
@@ -40,6 +36,15 @@ in [CHANGELOG_ARCHIVE.md](CHANGELOG_ARCHIVE.md).
 ### 2026.11.4.0 — Quick Actions previews
 
 - Family Hub Live shows icon and label previews for configured actions when Quick Actions is collapsed. Tapping a preview expands the ribbon. Heat/Cool places its low and high setpoints side by side when space allows, with 44 px temperature buttons.
+
+### 2026.11.1.4 — Calendar Experience & Smart Widgets
+
+- Filled, rounded, high-contrast calendar legend labels; existing single-calendar filtering retained with inactive-label feedback.
+- Past events dimmed in week/month/detail rendering while preserving readable event text.
+- Three optional Quick Widgets within the existing four-slot limit: What's next, selectable event Countdown, and Tonight's Dinner (reuses the Mealie event/recipe resolver).
+- No new backend endpoints, third-party calls, credentials, or background polling. Calendar-derived widgets are limited to visible-range cached events; countdown selection is session-local.
+- Security: calendar and recipe text rendered using textContent/escaping, validated card widget types and calendar IDs, existing guarded Mealie links retained.
+- Added regression tests for legend filtering/contrast, past event presentation, countdown and meal-preview handling.
 
 ### v1.135.4
 
