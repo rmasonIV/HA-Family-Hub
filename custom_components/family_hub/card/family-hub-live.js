@@ -223,6 +223,7 @@ function normalizeConfig(input, warnings = []) {
     pinned_calendars:pins?.filter(id => calendars.includes(id)),
     calendar_legend_max:Number.isSafeInteger(maximum) && maximum >= 0 ? maximum : 4,
     show_legend:config.show_legend !== false,
+    remember_calendar_filters:config.remember_calendar_filters === true,
     daily_briefing:typeof config.daily_briefing === "boolean" ? config.daily_briefing : undefined,
     appearance:normalizeAppearance(config.appearance, warnings),
     temperature_comfort:normalizeComfort(config.temperature_comfort, warnings),
@@ -243,6 +244,7 @@ function normalizeConfig(input, warnings = []) {
     default_view:option('default_view', ['month','week','month_details', ...(config.kitchen === true ? ['kitchen'] : [])]),
     week_start:option('week_start', ['monday','sunday']),
     ribbon_default:option('ribbon_default', ['expanded','collapsed']),
+    profiles_ribbon_default:option('profiles_ribbon_default', ['expanded','collapsed']),
     widget_layout:option('widget_layout', ['grid','wide'])
   };
 }
@@ -252,6 +254,37 @@ function widgetKey(entry) {
   if (!config) return null;
   try {
     return JSON.stringify(orderedWidgetValue(config));
+  } catch {
+    return null;
+  }
+}
+
+// HA cards may live inside several open shadow roots. Use their position on the
+// current view (not the calendar list), so editing calendars doesn't reset filters.
+function calendarFilterStorageKey(card) {
+  if (!card.isConnected) return null;
+  const explicit = card.cardConfig?.calendar_filter_storage_id;
+  const position = [];
+  if (typeof explicit !== 'string' || !explicit.trim()) {
+    for (let node = card; node && node !== card.ownerDocument.body;) {
+      const parent = node.parentNode;
+      if (!parent) return null;
+      const siblings = [...parent.children].filter(child => child.localName === node.localName);
+      position.push([node.localName, siblings.indexOf(node)]);
+      node = parent.host || node.parentElement;
+    }
+  }
+  return 'family-hub-live:calendar-visibility:v1:' + JSON.stringify([
+    card.ownerDocument.defaultView.location.pathname,
+    position.length ? position.reverse() : explicit.trim()
+  ]);
+}
+
+function readCalendarFilter(card, key) {
+  if (!key) return null;
+  try {
+    const value = JSON.parse(card.ownerDocument.defaultView.localStorage.getItem(key));
+    return Array.isArray(value?.hidden) ? value : null;
   } catch {
     return null;
   }
@@ -603,7 +636,10 @@ small,.muted{color:#627083}.notice{padding:10px 14px;background:#e6f3ff;border-r
 #recipe-browser li button{text-align:start;overflow-wrap:anywhere}
 #pet-care-history{inline-size:min(36rem,calc(100% - 32px));height:min(32rem,75dvh);overflow:auto}
 #pet-care-history label{display:block}
-#recipe-details{inline-size:min(36rem,calc(100% - 32px));max-block-size:85dvh}
+#recipe-details{box-sizing:border-box;inline-size:min(36rem,calc(100% - 32px));max-block-size:85dvh;overflow:auto}
+#recipe-details .detail-header{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start}
+#recipe-title{margin:0;overflow-wrap:anywhere}
+#recipe-details .detail-header button{min-inline-size:44px;grid-column:2;grid-row:1}
 #recipe-details li{margin-block:6px;white-space:pre-line;overflow-wrap:anywhere}
 .recipe-time{display:block;margin-block:4px}
 .dinner-entry + .dinner-entry{margin-top:8px}
@@ -689,6 +725,7 @@ small,.muted,.day-event summary .description-preview {color:var(--secondary-text
 .kitchen-header h3,.kitchen-grid h4{margin:0}
 .kitchen-header a{display:inline-flex;align-items:center;min-height:44px}
 .kitchen-grid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:12px}
+.kitchen-grid[data-lunch-only]{grid-template-columns:minmax(0,1fr)}
 .kitchen-grid section{border:1px solid var(--divider-color,#cbd5e1);border-radius:10px;padding:12px;overflow-wrap:anywhere}
 .kitchen-grid section + section{margin-block-start:12px}
 .kitchen-grid ul{padding-inline-start:1.25em;margin-block-end:0}
@@ -824,12 +861,12 @@ ${decorated ? `<div class="calendar-surround" data-frame="${frame}" data-seasona
   </div>
   <p id="kitchen-status" class="muted" role="status" hidden></p>
   <div class="kitchen-grid">
-    <section aria-labelledby="kitchen-dinner-title">
+    <section id="kitchen-dinner-panel" aria-labelledby="kitchen-dinner-title" hidden>
       <h4 id="kitchen-dinner-title">Tonight’s dinner</h4>
       <div id="kitchen-dinner"></div>
     </section>
     <div>
-      <section aria-labelledby="kitchen-upcoming-title">
+      <section id="kitchen-upcoming-panel" aria-labelledby="kitchen-upcoming-title" hidden>
         <h4 id="kitchen-upcoming-title">Upcoming dinners</h4>
         <div id="kitchen-upcoming"></div>
       </section>
@@ -1514,11 +1551,13 @@ function mountProfiles(root, host) {
   let kioskUsers;
   let todos = [];
 
-  toggle.onclick = () => {
-    buttons.hidden = !buttons.hidden;
-    toggle.setAttribute('aria-expanded', String(!buttons.hidden));
-    previews.hidden = !buttons.hidden;
-  };
+  function setProfilesExpanded(expanded) {
+    buttons.hidden = !expanded;
+    toggle.setAttribute('aria-expanded', String(expanded));
+    previews.hidden = expanded;
+  }
+  setProfilesExpanded(host.config.profiles_ribbon_default !== 'collapsed');
+  toggle.onclick = () => setProfilesExpanded(buttons.hidden);
 
   function drawRibbon() {
     const summaries = (state?.profiles || []).filter(profile => profile.enabled).map(profile => {
@@ -2355,8 +2394,9 @@ function mount(root, host) {
   const primaryOrder = (host.config.pinned_calendars ?? host.config.calendars).slice(0, host.config.calendar_legend_max);
   const pins = new Set(primaryOrder);
   const hiddenCalendars = host.hiddenCalendars;
-  let isolatedCalendar = null;
-  let legacyFilter = host.config.pinned_calendars === undefined && !hiddenCalendars.size;
+  let isolatedCalendar = host.calendarFilterIsolation ?? null;
+  let legacyFilter = host.config.pinned_calendars === undefined &&
+    (host.calendarFilterLegacy ?? !hiddenCalendars.size);
   const isVisible = id => !hiddenCalendars.has(id);
   const legendItems = Array.from(colors, ([id, color]) => {
     const item = create('li');
@@ -2437,6 +2477,9 @@ function mount(root, host) {
   }
 
   function applyCalendarFilter() {
+    host.calendarFilterLegacy = legacyFilter;
+    host.calendarFilterIsolation = legacyFilter ? isolatedCalendar : null;
+    host.saveCalendarFilter();
     updateCalendarControls();
     redrawCalendar();
     updateBriefings();
@@ -3514,8 +3557,11 @@ function mount(root, host) {
     link.hidden = !host.config.kitchen_mealie_link || !mealieSettings?.base;
     if (link.hidden) link.removeAttribute('href');
     else link.href = mealieSettings.base.href;
+    document.getElementById('kitchen-dinner-panel').hidden = !mealieSettings;
+    document.getElementById('kitchen-upcoming-panel').hidden = !mealieSettings;
+    dinner.closest('.kitchen-grid').toggleAttribute('data-lunch-only', !mealieSettings);
     status.textContent = !mealieSettings
-      ? 'Mealie unavailable. Configure Mealie in Family Hub Light and include its Dinner calendar on this card.'
+      ? (host.config.kitchen_school_lunch ? '' : 'No Kitchen sources enabled. Set up Mealie or enable school lunch.')
       : kitchenCoverage !== day ? 'Loading planned dinners…'
       : kitchenCalendarFailed ? 'Some planned dinners could not load.' : '';
     status.hidden = !status.textContent;
@@ -3786,6 +3832,12 @@ class FamilyHubLiveEditor extends HTMLElement {
         visibility.checked = normalized.show_legend;
         visibility.onchange = () => save('show_legend', visibility.checked);
         visibilityLabel.append(visibility, ' Show calendar legend');
+        const rememberLabel = document.createElement('label');
+        const remember = document.createElement('input');
+        remember.type = 'checkbox';
+        remember.checked = normalized.remember_calendar_filters;
+        remember.onchange = () => save('remember_calendar_filters', remember.checked);
+        rememberLabel.append(remember, ' Remember calendar visibility');
         const maximumLabel = document.createElement('label');
         const maximum = document.createElement('input');
         maximum.type = 'number';
@@ -3797,7 +3849,7 @@ class FamilyHubLiveEditor extends HTMLElement {
           if (maximum.reportValidity()) save('calendar_legend_max', maximum.valueAsNumber);
         };
         maximumLabel.append('Maximum primary calendars ', maximum);
-        section.append(visibilityLabel, document.createElement('br'), maximumLabel, document.createElement('br'), hint);
+        section.append(visibilityLabel, document.createElement('br'), rememberLabel, document.createElement('br'), maximumLabel, document.createElement('br'), hint);
       }
       for (const [index, entry] of selected.entries()) {
         const id = typeof entry === 'string' ? entry : entry.entity;
@@ -3959,7 +4011,8 @@ class FamilyHubLiveEditor extends HTMLElement {
       ['default_view','Dashboard opens in',{week:'Week',month:'Month',month_details:'Month with details',
         ...(normalized.kitchen ? {kitchen:'Kitchen'} : {})}],
       ['week_start','First day of week',{monday:'Monday',sunday:'Sunday'}],
-      ['ribbon_default','Quick Actions opens',{expanded:'Expanded',collapsed:'Collapsed'}]
+      ['ribbon_default','Quick Actions opens',{expanded:'Expanded',collapsed:'Collapsed'}],
+      ['profiles_ribbon_default','Profiles opens',{expanded:'Expanded',collapsed:'Collapsed'}]
     ]) {
       const row = document.createElement('p');
       const label = document.createElement('label');
@@ -3978,6 +4031,14 @@ class FamilyHubLiveEditor extends HTMLElement {
     profilesToggle.onchange = () => save('profiles',profilesToggle.checked);
     profilesLabel.append(profilesToggle,' Show Profiles ribbon');
     defaults.append(profilesLabel);
+    this.append(defaults);
+
+    const kitchen = document.createElement('fieldset');
+    const kitchenTitle = document.createElement('legend');
+    kitchenTitle.textContent = 'Kitchen';
+    const kitchenHint = document.createElement('p');
+    kitchenHint.textContent = 'Kitchen can show Mealie dinners, school lunch, or both. No Quick Widget is required.';
+    kitchen.append(kitchenTitle, kitchenHint);
     for (const [key, title] of [
       ['kitchen','Show Kitchen view'],
       ['kitchen_mealie_link','Show Mealie links in Kitchen'],
@@ -3992,9 +4053,9 @@ class FamilyHubLiveEditor extends HTMLElement {
       label.append(toggle,' '+title);
       const row = document.createElement('p');
       row.append(label);
-      defaults.append(row);
+      kitchen.append(row);
     }
-    this.append(defaults);
+    this.append(kitchen);
 
     const comfort = document.createElement('fieldset');
     const comfortHeading = document.createElement('legend');
@@ -4094,7 +4155,9 @@ class FamilyHubLiveEditor extends HTMLElement {
     dayPanel.type = 'checkbox';
     dayPanel.checked = normalized.school_lunch_day_panel;
     dayPanel.onchange = () => save('school_lunch_day_panel', dayPanel.checked);
-    lunch.append(lunchTitle);
+    const lunchHint = document.createElement('p');
+    lunchHint.textContent = 'Day details and Kitchen work without a Quick Widget. Kitchen shows the first available menu; the timing below is for the optional widget.';
+    lunch.append(lunchTitle,lunchHint);
     for (const [text,control] of [
       ['Widget display',lunchMode], ['Automatic switch time',transition], ['Show in selected day details',dayPanel]
     ]) {
@@ -4128,8 +4191,38 @@ class FamilyHubLive extends HTMLElement {
     this.configWarnings = [];
     this.config = normalizeConfig(withCalendarSettings(this.cardConfig, this.calendarSettings), this.configWarnings);
     const calendars = new Set(this.config.calendars);
+    const key = this.config.remember_calendar_filters ? calendarFilterStorageKey(this) : null;
+    const previousKey = this.calendarFilterKey;
+    const restoring = key && (key !== previousKey || this.calendarFilterWaiting);
+    const stored = restoring ? readCalendarFilter(this,key) : null;
+    if (previousKey && !this.config.remember_calendar_filters) this.clearSavedCalendarFilter(previousKey);
+    this.calendarFilterKey = key;
+    // Integration-managed calendars arrive asynchronously; don't prune saved IDs
+    // or mark restoration complete until the entity list is known.
+    this.calendarFilterWaiting = Boolean(key && this.cardConfig.calendars == null && !Array.isArray(this.calendarSettings));
+    if (restoring && !stored && previousKey && previousKey !== key) {
+      this.hiddenCalendars = new Set();
+      this.calendarFilterLegacy = this.calendarFilterIsolation = undefined;
+    }
+    const hadHiddenCalendars = this.hiddenCalendars?.size;
     this.hiddenCalendars = new Set(this.config.show_legend
-      ? [...(this.hiddenCalendars ?? [])].filter(id => calendars.has(id)) : []);
+      ? [...(stored?.hidden ?? this.hiddenCalendars ?? [])].filter(id => calendars.has(id)) : []);
+    if (!this.config.remember_calendar_filters) {
+      this.calendarFilterLegacy = this.calendarFilterIsolation = undefined;
+    } else if (stored) {
+      this.calendarFilterLegacy = stored.legacy === true;
+      this.calendarFilterIsolation = stored.isolated;
+    }
+    const isolated = this.calendarFilterIsolation;
+    if (!this.config.show_legend || this.config.pinned_calendars !== undefined) {
+      this.calendarFilterLegacy = this.calendarFilterIsolation = undefined;
+    } else if (isolated && (!calendars.has(isolated) || this.hiddenCalendars.has(isolated) || this.hiddenCalendars.size !== calendars.size - 1)) {
+      this.calendarFilterIsolation = undefined;
+      this.calendarFilterLegacy = false;
+    }
+    if (key && !this.calendarFilterWaiting && this.config.show_legend && (stored || hadHiddenCalendars)) {
+      this.saveCalendarFilter();
+    }
     const previousWidgets = this.widgetCache;
     this.widgetCache = new Map(this.config.widgets.map(entry => {
       const key = widgetKey(entry);
@@ -4143,6 +4236,27 @@ class FamilyHubLive extends HTMLElement {
     this.profilesView.refresh();
     this.view.updateEntities();
     this.view.loadCalendar();
+  }
+
+  clearSavedCalendarFilter(key) {
+    try { this.ownerDocument.defaultView.localStorage.removeItem(key); }
+    catch { /* Storage may be blocked; filtering still works for this visit. */ }
+  }
+
+  saveCalendarFilter() {
+    const key = this.calendarFilterKey;
+    if (!key || this.calendarFilterWaiting) return;
+    if (!this.hiddenCalendars.size) {
+      this.clearSavedCalendarFilter(key);
+      return;
+    }
+    try {
+      this.ownerDocument.defaultView.localStorage.setItem(key, JSON.stringify({
+        hidden:[...this.hiddenCalendars],
+        legacy:this.calendarFilterLegacy === true,
+        isolated:this.calendarFilterIsolation
+      }));
+    } catch { /* Storage may be blocked or full. */ }
   }
 
   async refreshCalendarSettings() {
@@ -4174,6 +4288,9 @@ class FamilyHubLive extends HTMLElement {
   }
 
   connectedCallback() {
+    if (this.config?.remember_calendar_filters && calendarFilterStorageKey(this) !== this.calendarFilterKey) {
+      this.renderConfig();
+    }
     this.view?.updateEntities();
     this.view?.loadCalendar();
     if (this.config && !this.profilesView) {

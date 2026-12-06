@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const {join} = require('node:path');
+const {mkdir} = require('node:fs/promises');
 const {test} = require('node:test');
 const {pathToFileURL} = require('node:url');
 const {chromium} = require('playwright');
@@ -507,7 +508,7 @@ test('Kitchen uses the existing dinner, recipe and lunch data on wall and phone 
   }
 });
 
-test('Kitchen reports empty plans and missing Mealie, and is opt-in with Month as the default', async t => {
+test('Kitchen reports empty plans and missing sources, and is opt-in with Month as the default', async t => {
   const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -516,9 +517,9 @@ test('Kitchen reports empty plans and missing Mealie, and is opt-in with Month a
   await page.goto(preview.href);
   await page.locator('#kitchen-dinner').filter({hasText:'No dinner planned today.'}).waitFor();
   await page.getByText('No dinners planned for the next six days.').waitFor();
-  preview.search = 'kitchen&mealie-unavailable';
+  preview.search = 'kitchen&mealie-unavailable&no-school-lunch';
   await page.goto(preview.href);
-  await page.locator('#kitchen-status').filter({hasText:/Mealie unavailable/}).waitFor();
+  await page.locator('#kitchen-status').filter({hasText:/No Kitchen sources enabled/}).waitFor();
   assert.equal(await page.locator('#kitchen-mealie').isVisible(),false);
   await page.locator('family-hub-live').evaluate(card => {
     const {default_view, ...config} = card.cardConfig;
@@ -587,4 +588,228 @@ test('shared display settings filter account choices without changing profile li
     const profileLink = addProfile.getByLabel('Linked Home Assistant account');
     assert.deepEqual(await profileLink.locator('option').allTextContents(), ['None','Demo administrator','Shared display']);
   }
+});
+
+test('Quick Actions and Profiles start independently, with expanded defaults', async t => {
+  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const demo = pathToFileURL(join(__dirname, 'live.html'));
+  const quick = page.locator('#quick-toggle');
+  const profiles = page.locator('#profiles-toggle');
+  const profilePreviews = page.locator('#profile-previews');
+
+  for (const quickStart of ['expanded', 'collapsed']) {
+    for (const profileStart of ['expanded', 'collapsed']) {
+      demo.search = new URLSearchParams({profiles:'', 'quick-start':quickStart, 'profile-start':profileStart}).toString();
+      await page.goto(demo.href);
+      await page.getByRole('button', {name:'Alex 40 coins'}).waitFor();
+      assert.equal(await quick.getAttribute('aria-expanded'), String(quickStart === 'expanded'));
+      assert.equal(await profiles.getAttribute('aria-expanded'), String(profileStart === 'expanded'));
+      assert.equal(await profilePreviews.isVisible(), profileStart === 'collapsed');
+      await quick.click();
+      assert.equal(await profiles.getAttribute('aria-expanded'), String(profileStart === 'expanded'));
+      await profiles.click();
+      assert.equal(await quick.getAttribute('aria-expanded'), String(quickStart !== 'expanded'));
+    }
+  }
+
+  demo.search = 'profiles';
+  await page.goto(demo.href);
+  await page.locator('family-hub-live').evaluate(card => {
+    const {ribbon_default, profiles_ribbon_default, ...config} = card.cardConfig;
+    card.setConfig(config);
+  });
+  await page.getByRole('button', {name:'Alex 40 coins'}).waitFor();
+  assert.equal(await quick.getAttribute('aria-expanded'), 'true');
+  assert.equal(await profiles.getAttribute('aria-expanded'), 'true');
+});
+
+test('remembered calendar visibility survives reload and config changes without leaking to another card', async t => {
+  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:1366,height:768}});
+  const demo = pathToFileURL(join(__dirname,'live.html'));
+  const legend = page.locator('#calendar-legend');
+  const family = legend.getByRole('button',{name:'Family',exact:true});
+  const other = page.locator('#other-calendars-button');
+  const dialog = page.locator('#other-calendars');
+  const library = dialog.getByRole('checkbox',{name:'Library',exact:true});
+  const familyEvent = page.locator('#month-grid .event').filter({hasText:'Dinner with friends'});
+  const newEvent = page.locator('#month-grid .event').filter({hasText:'New calendar appointment'});
+
+  demo.search = 'legend&filter-id=fixture-a';
+  await page.goto(demo.href);
+  await familyEvent.waitFor();
+  await family.click();
+  await familyEvent.waitFor({state:'detached'});
+  await page.reload();
+  await familyEvent.waitFor();
+
+  demo.search = 'legend&remember-filters&filter-id=fixture-a';
+  await page.goto(demo.href);
+  await familyEvent.waitFor();
+  await family.click();
+  await other.click();
+  await library.uncheck();
+  await dialog.getByRole('button',{name:'Done'}).click();
+  await page.reload();
+  await page.locator('#month-grid .event').first().waitFor();
+  assert.equal(await family.getAttribute('aria-pressed'),'false');
+  assert.equal(await familyEvent.count(),0);
+  await other.click();
+  assert.equal(await library.isChecked(),false);
+  await dialog.getByRole('button',{name:'Done'}).click();
+
+  demo.search += '&reconfigured-calendars';
+  await page.goto(demo.href);
+  await newEvent.waitFor();
+  assert.equal(await family.getAttribute('aria-pressed'),'false');
+  await other.click();
+  assert.equal(await library.count(),0);
+  assert.equal(await dialog.getByRole('checkbox',{name:'New Calendar',exact:true}).isChecked(),true);
+  await dialog.getByRole('button',{name:'Done'}).click();
+
+  demo.search = 'legend&remember-filters&filter-id=fixture-b';
+  await page.goto(demo.href);
+  await familyEvent.waitFor();
+  assert.equal(await family.getAttribute('aria-pressed'),'true');
+
+  demo.search = 'legend&remember-filters&filter-id=fixture-a';
+  await page.goto(demo.href);
+  await other.click();
+  await dialog.getByRole('button',{name:'Show All Calendars'}).click();
+  await dialog.getByRole('button',{name:'Done'}).click();
+  await page.reload();
+  await familyEvent.waitFor();
+  assert.equal(await family.getAttribute('aria-pressed'),'true');
+  await other.click();
+  assert.equal(await library.isChecked(),true);
+});
+
+test('Kitchen accepts Mealie only, school lunch only, both, or neither', async t => {
+  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const demo = pathToFileURL(join(__dirname,'live.html'));
+  const kitchen = page.locator('#kitchen');
+  const planned = kitchen.getByText('Lemon chickpea bowls',{exact:true});
+  const lunch = kitchen.locator('#kitchen-lunch');
+  const warning = kitchen.locator('#kitchen-status');
+
+  for (const [mealie, hasLunch] of [[true,false],[false,true],[true,true],[false,false]]) {
+    demo.search = ['kitchen', ...(mealie ? [] : ['mealie-unavailable']), ...(hasLunch ? [] : ['no-school-lunch'])].join('&');
+    await page.goto(demo.href);
+    await kitchen.waitFor();
+    if (mealie) await planned.waitFor();
+    else if (hasLunch) await lunch.getByText('Baked pasta',{exact:true}).waitFor();
+    else await warning.filter({hasText:/No Kitchen sources enabled/}).waitFor();
+    assert.equal(await planned.isVisible(),mealie);
+    assert.equal(await lunch.isVisible(),hasLunch);
+    if (!mealie && hasLunch) {
+      assert.equal(await warning.isVisible(),false);
+      assert.equal(await kitchen.getByRole('link',{name:'Open Mealie'}).isVisible(),false);
+      assert.equal(await page.locator('#widget-panel').getByText('School lunch',{exact:true}).count(),0);
+    }
+  }
+});
+
+test('a long Kitchen recipe title never overlaps its close button', async t => {
+  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+  t.after(() => browser.close());
+  const demo = pathToFileURL(join(__dirname,'live.html'));
+  demo.search = 'capture&kitchen&mealie&long-recipe-title';
+  const output = process.env.DASHBOARD_SCREENSHOTS;
+  if (output) await mkdir(output,{recursive:true});
+
+  for (const [device, width, height] of [['phone',390,844],['wall',1366,768]]) {
+    await t.test(device, async t => {
+      const page = await browser.newPage({viewport:{width,height},hasTouch:true,deviceScaleFactor:1});
+      t.after(() => page.close());
+      await page.route(/^https?:/,route => route.abort());
+      await page.goto(demo.href);
+      const trigger = page.locator('#kitchen').getByRole('button',{name:/View recipe: Lemon chickpea bowls/});
+      await trigger.waitFor();
+      if (output) await page.screenshot({path:join(output,'family-hub-kitchen-'+device+'.png'),animations:'disabled'});
+      await trigger.click();
+      const recipe = page.locator('#recipe-details');
+      await recipe.getByText('Chickpeas',{exact:true}).waitFor();
+      const close = recipe.getByRole('button',{name:'Close recipe'});
+      const title = recipe.getByRole('heading',{name:/Lemon chickpea bowls with roasted/});
+      const [modalBox, titleBox, closeBox] = await Promise.all([recipe.boundingBox(),title.boundingBox(),close.boundingBox()]);
+      assert.ok(Math.abs(titleBox.y - closeBox.y) <= 24);
+      assert.ok(titleBox.x + titleBox.width <= closeBox.x + 1);
+      assert.ok(closeBox.x + closeBox.width <= modalBox.x + modalBox.width);
+      assert.ok(modalBox.x >= 0 && modalBox.x + modalBox.width <= width + 1);
+      if (output) await page.screenshot({path:join(output,'family-hub-recipe-'+device+'.png'),animations:'disabled'});
+      await close.tap();
+      await recipe.waitFor({state:'hidden'});
+    });
+  }
+});
+
+test('visual editor reads YAML-shaped options and emits independent settings', async t => {
+  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const demo = pathToFileURL(join(__dirname,'live.html'));
+  demo.search = 'legend&profiles&quick-start=collapsed&profile-start=expanded';
+  await page.goto(demo.href);
+  await page.getByText('Preview card settings',{exact:true}).click();
+  const startup = page.getByRole('group',{name:'Startup defaults'});
+  const actions = startup.getByLabel('Quick Actions opens');
+  const profiles = startup.getByLabel('Profiles opens');
+  const kitchen = page.getByRole('group',{name:'Kitchen',exact:true});
+  const schoolLunch = page.getByRole('group',{name:'School lunch',exact:true});
+  const remember = page.getByLabel('Remember calendar visibility');
+
+  assert.equal(await actions.inputValue(),'collapsed');
+  assert.equal(await profiles.inputValue(),'expanded');
+  assert.equal(await remember.isChecked(),false);
+  assert.equal(await page.getByRole('button',{name:'+ School lunch',exact:true}).count(),1);
+  await profiles.selectOption('collapsed');
+  await actions.selectOption('expanded');
+  await remember.check();
+  await kitchen.getByLabel('Show Mealie links in Kitchen').uncheck();
+  await kitchen.getByLabel('Show school lunch in Kitchen').check();
+  await schoolLunch.getByLabel('Show in selected day details').check();
+  await page.reload();
+  await page.getByText('Preview card settings',{exact:true}).click();
+
+  assert.equal(await actions.inputValue(),'expanded');
+  assert.equal(await profiles.inputValue(),'collapsed');
+  assert.equal(await remember.isChecked(),true);
+  assert.equal(await kitchen.getByLabel('Show Mealie links in Kitchen').isChecked(),false);
+  assert.equal(await kitchen.getByLabel('Show school lunch in Kitchen').isChecked(),true);
+  assert.equal(await schoolLunch.getByLabel('Show in selected day details').isChecked(),true);
+  assert.equal(await page.getByRole('button',{name:'+ School lunch',exact:true}).count(),1);
+});
+
+test('the enabled recipe link opens the configured Mealie URL in a separate tab', async t => {
+  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+  t.after(() => browser.close());
+  const context = await browser.newContext();
+  const recipeUrl = 'https://mealie.example.test/g/family/r/lemon-chickpea-bowls';
+  await context.route(recipeUrl, route => route.fulfill({
+    contentType:'text/html',
+    body:'<title>Recipe fixture</title><h1>Recipe fixture</h1>'
+  }));
+  await context.route('https://mealie.example.test/api/media/**',route => route.abort());
+  const page = await context.newPage();
+  const demo = pathToFileURL(join(__dirname,'live.html'));
+  demo.search = 'kitchen&verify-external-link';
+  await page.goto(demo.href);
+  const link = page.locator('#kitchen .meal-recipe a').first();
+  await link.waitFor();
+  assert.equal(await link.getAttribute('href'),recipeUrl);
+  assert.equal(await link.getAttribute('target'),'_blank');
+  assert.deepEqual(new Set((await link.getAttribute('rel')).split(/\s+/)),new Set(['noopener','noreferrer']));
+  const opened = context.waitForEvent('page');
+  await link.click();
+  const separate = await opened;
+  await separate.getByRole('heading',{name:'Recipe fixture'}).waitFor();
+  assert.equal(separate.url(),recipeUrl);
+  assert.equal(await separate.evaluate(() => window.opener === null),true);
+  assert.equal(await separate.evaluate(() => document.referrer),'');
+  assert.equal(page.url(),demo.href);
 });

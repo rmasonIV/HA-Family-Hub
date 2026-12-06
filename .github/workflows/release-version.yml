@@ -1,0 +1,43 @@
+name: Family Hub release version
+
+on:
+  pull_request:
+    paths:
+      - custom_components/family_hub/manifest.json
+      - scripts/check_release_version.py
+      - tests/test_release_version.py
+      - .github/workflows/release-version.yml
+  push:
+    tags:
+      - '20*'
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Proposed release tag (check before publishing)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run version validation regression tests
+        run: python3 -m unittest discover -s tests -p test_release_version.py
+      - name: Validate manifest format on a pull request
+        if: github.event_name == 'pull_request'
+        run: python3 scripts/check_release_version.py
+      - name: Compare the proposed tag with the selected ref
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: python3 scripts/check_release_version.py --tag "$RELEASE_TAG"
+      - name: Compare the tag with its own committed manifest
+        if: github.ref_type == 'tag' && github.event_name != 'workflow_dispatch'
+        run: python3 scripts/check_release_version.py --tag "$GITHUB_REF_NAME"
