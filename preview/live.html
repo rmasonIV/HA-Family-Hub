@@ -95,7 +95,9 @@
     const end = new Date(start); end.setUTCHours(end.getUTCHours()+1);
     return {summary,location,start:{dateTime:start.toISOString()},end:{dateTime:end.toISOString()}};
   };
-  const dinner = 'Lemon chickpea bowls';
+  const dinner = params.has('long-recipe-title')
+    ? 'Lemon chickpea bowls with roasted red peppers, cucumber, and a creamy herb dressing'
+    : 'Lemon chickpea bowls';
   const mealiePreview = !capture || params.has('mealie');
   const dinnerEvents = params.has('empty-meals') ? [] : [
     event(3,18,dinner,''), ...(mealiePreview ? [event(3,19,'Leftovers','')] : []),
@@ -126,6 +128,10 @@
   for (const [index, [id, , title]] of extraCalendars.entries()) {
     calendars['calendar.'+id] = [event(index % 7, 9 + index % 7, title, '')];
   }
+  if (params.has('reconfigured-calendars')) {
+    delete calendars['calendar.library'];
+    calendars['calendar.new_calendar'] = [event(2,18,'New calendar appointment','')];
+  }
   if (briefingPreview) calendars['calendar.family'].push(event(3,17,'Dentist appointment','Oak Dental'));
   const config = {
     daily_briefing:briefingPreview,
@@ -134,7 +140,11 @@
     mealie:mealiePreview ? undefined : {calendar:'calendar.mealie_dinner',config_entry_id:'demo-entry',url:'https://mealie.example.test',group:'family'},
     recipe_browser:mealiePreview,
     kitchen:!capture || kitchenPreview,
-    kitchen_school_lunch:kitchenPreview,
+    kitchen_school_lunch:kitchenPreview && !params.has('no-school-lunch'),
+    ...(params.has('quick-start') ? {ribbon_default:params.get('quick-start')} : {}),
+    ...(params.has('profile-start') ? {profiles_ribbon_default:params.get('profile-start')} : {}),
+    ...(params.has('remember-filters') ? {remember_calendar_filters:true} : {}),
+    ...(params.has('filter-id') ? {calendar_filter_storage_id:params.get('filter-id')} : {}),
     kitchen_mealie_link:!params.has('hide-mealie-link'),
     profiles:profilesPreview,
     ...(profilesPreview ? {pinned_calendars:['calendar.family','calendar.school']} : {}),
@@ -294,6 +304,7 @@
       ...Object.fromEntries(extraCalendars.map(([id,name]) => ['calendar.'+id,state(name,'off')])),
       'calendar.family':state('Family','off'),
       'calendar.school':state('School','off'),
+      ...(params.has('reconfigured-calendars') ? {'calendar.new_calendar':state('New Calendar','off')} : {}),
       'calendar.mealie_dinner':state('Mealie Dinner','off'),
       'light.living_room':state('Living room light','off'),
       'cover.garage':state('Garage','closed'),
@@ -435,6 +446,10 @@
     config.calendars = saved?.calendars ?? config.calendars;
     config.show_legend = saved?.show_legend ?? true;
     config.calendar_colors = saved?.calendar_colors;
+    for (const name of ['ribbon_default','profiles_ribbon_default','remember_calendar_filters',
+      'kitchen','kitchen_mealie_link','kitchen_school_lunch','school_lunch_day_panel']) {
+      if (saved && Object.hasOwn(saved,name)) config[name] = saved[name];
+    }
     editor.hass = hass;
     editor.setConfig(config);
     editor.addEventListener('config-changed', ({detail}) => {
@@ -469,7 +484,7 @@
     </svg>`);
   new MutationObserver(() => {
     for (const link of card.shadowRoot.querySelectorAll('.meal-recipe a[href^="https://mealie.example.test/"]')) {
-      link.href = sampleRecipe;
+      if (!params.has('verify-external-link')) link.href = sampleRecipe;
       const existingImage = link.closest('.meal-recipe').querySelector('img');
       const image = existingImage ?? document.createElement('img');
       image.alt = '';

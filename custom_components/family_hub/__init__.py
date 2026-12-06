@@ -10989,7 +10989,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         static_paths.append(StaticPathConfig(ICON_URL, icon_path, False))
     await hass.http.async_register_static_paths(static_paths)
 
-    # Cache-bust both URLs off the files' actual contents, so a plain file replace + restart is picked up by an already-open browser tab without
+    # Cache-bust the asset URLs from their bytes, independently of the release version.
+    # A changed asset gets a new URL after a Home Assistant restart and frontend reload.
     panel_hash = await hass.async_add_executor_job(_file_content_hash, panel_path)
     card_hash = await hass.async_add_executor_job(_file_content_hash, card_path)
     theme_selector_hash = await hass.async_add_executor_job(_file_content_hash, theme_selector_path)

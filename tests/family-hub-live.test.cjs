@@ -1160,3 +1160,61 @@ test('Quick Action names and icons save per entity and appear in both ribbon sta
   assert.equal(find('.quick-control > span').firstChild.textContent, hass.states[id].attributes.friendly_name);
   assert.equal(find('.quick-preview span').textContent, hass.states[id].attributes.friendly_name);
 });
+
+test('automatically scoped calendar filters restore only on the same card position', async t => {
+  const config = {
+    calendars:['calendar.family','calendar.school'],
+    pinned_calendars:['calendar.family','calendar.school'],
+    remember_calendar_filters:true
+  };
+  const {window,card,hass} = setup(t,config);
+  await tick();
+  card.shadowRoot.querySelector('#calendar-legend button').click();
+  assert.deepEqual([...card.hiddenCalendars],['calendar.family']);
+
+  const mountCard = () => {
+    const next = window.document.createElement('family-hub-live');
+    next.setConfig(config);
+    next.hass = hass;
+    window.document.body.append(next);
+    return next;
+  };
+  const other = mountCard();
+  assert.equal(other.hiddenCalendars.size,0);
+  assert.notEqual(other.calendarFilterKey,card.calendarFilterKey);
+
+  other.remove();
+  card.remove();
+  const reloaded = mountCard();
+  assert.deepEqual([...reloaded.hiddenCalendars],['calendar.family']);
+  reloaded.setConfig({...config,calendars:['calendar.school']});
+  reloaded.setConfig(config);
+  assert.equal(reloaded.hiddenCalendars.size,0,'a removed calendar is not hidden if added back');
+});
+
+test('saved visibility waits for the integration calendar list rather than clearing it', async t => {
+  let resolveSettings;
+  const rows = ['calendar.family','calendar.school'].map(entity => ({entity,display:true}));
+  const {window,card,hass} = setup(t,{calendars:rows.map(row => row.entity), remember_calendar_filters:true,
+    calendar_filter_storage_id:'shared-list'}, {
+    calendarSettings:true,
+    callWS({type}) {
+      if (type === 'family_hub/calendar_settings') return new Promise(resolve => { resolveSettings = resolve; });
+      return Promise.resolve({});
+    }
+  });
+  resolveSettings(rows);
+  await tick();
+  card.shadowRoot.querySelector('#calendar-legend button').click();
+  assert.deepEqual([...card.hiddenCalendars],['calendar.school']);
+  card.remove();
+
+  const reloaded = window.document.createElement('family-hub-live');
+  reloaded.setConfig({remember_calendar_filters:true,calendar_filter_storage_id:'shared-list'});
+  reloaded.hass = hass;
+  window.document.body.append(reloaded);
+  assert.equal(reloaded.hiddenCalendars.size,0);
+  resolveSettings([...rows,{entity:'calendar.new',display:true}]);
+  await tick();
+  assert.deepEqual([...reloaded.hiddenCalendars],['calendar.school'],'new calendars stay visible');
+});
