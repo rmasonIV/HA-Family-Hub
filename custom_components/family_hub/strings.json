@@ -180,23 +180,16 @@
         "title": "Family Hub",
         "description": "Manage calendars, Mealie and AI settings in this menu. Set dashboard layout and appearance in the Family Hub Live card editor or YAML.",
         "menu_options": {
-          "settings": "Family Hub Settings",
           "ai_briefing": "AI Briefing",
           "calendar_management": "Calendars",
           "mealie": "Mealie",
           "school_lunch": "School Lunch",
           "family_assistant": "Family Assistant",
-          "reminders": "Calendar reminders",
           "grocy": "Grocy",
-          "test_notify": "Test a notification",
-          "upcoming": "Upcoming notifications",
-          "restore_backup": "Restore a backup",
-          "update": "Update Family Hub"
+          "restore_backup": "Backup & Restore",
+          "update": "Update Family Hub",
+          "notifications": "Notifications"
         }
-      },
-      "settings": {
-        "title": "Family Hub Settings",
-        "description": "Manage calendars, Mealie and AI settings in this menu. Set dashboard layout and appearance in the Family Hub Live card editor or YAML."
       },
       "grocy": {
         "title": "Grocy",
@@ -208,12 +201,10 @@
       },
       "reminders": {
         "title": "Calendar reminders",
-        "description": "Pick calendars to monitor - Family Hub polls these for events with a reminder set (via the calendar card's 'Remind me' field). Leave calendars empty to turn reminders off. WHO gets notified is now managed per-person from the calendar card's own Settings > Users tab, where each Home Assistant login subscribes to the calendars/reminders/digest they want - the default target and per-calendar overrides below are the OLD household-wide settings, kept only as a record of what this install used to have (they were converted into starting per-user profiles the first time this version ran, and are no longer read by anything).",
+        "description": "Pick calendars to monitor for reminders. Leave empty to disable calendar reminders. Recipients are managed individually in the calendar card Settings > Users.",
         "data": {
           "calendars": "Calendars to monitor",
-          "default_notify_target": "(Legacy) Default notify target",
-          "poll_minutes": "Check every (minutes)",
-          "calendar_notify_overrides": "(Legacy) Per-calendar notify overrides"
+          "poll_minutes": "Check every (minutes)"
         }
       },
       "test_notify": {
@@ -235,7 +226,7 @@
         }
       },
       "restore_backup": {
-        "title": "Backups",
+        "title": "Backup & Restore",
         "description": "Restore a saved snapshot, export one to a file, or import a snapshot from a file.",
         "menu_options": {
           "restore_backup_pick": "Restore a snapshot",
@@ -262,6 +253,15 @@
         "description": "Upload a backup file previously created with Export a backup (from this install or another one). It's added as a new snapshot you can restore - nothing changes until you pick it from Restore a snapshot afterward.",
         "data": {
           "backup_file": "Backup file"
+        }
+      },
+      "notifications": {
+        "title": "Notifications",
+        "description": "Configure calendar reminders and troubleshoot notification delivery.",
+        "menu_options": {
+          "reminders": "Calendar reminders",
+          "test_notify": "Test a notification",
+          "upcoming": "Upcoming notifications"
         }
       }
     },

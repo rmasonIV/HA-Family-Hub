@@ -82,18 +82,14 @@
         "menu_options": {
           "ai_briefing": "AI Briefing",
           "family_assistant": "Family Assistant",
-          "settings": "Family-Hub-Einstellungen",
-          "reminders": "Kalendererinnerungen",
           "grocy": "Grocy",
-          "test_notify": "Benachrichtigung testen",
-          "upcoming": "Anstehende Benachrichtigungen",
-          "restore_backup": "Backup wiederherstellen",
-          "update": "Family Hub aktualisieren"
+          "restore_backup": "Sichern & Wiederherstellen",
+          "update": "Family Hub aktualisieren",
+          "notifications": "Benachrichtigungen",
+          "calendar_management": "Kalender",
+          "mealie": "Mealie",
+          "school_lunch": "Schulessen"
         }
-      },
-      "settings": {
-        "title": "Family-Hub-Einstellungen",
-        "description": "Wähle im Konfigurationsmenü Family Assistant oder AI Briefing. Kalender, Layout und Darstellung änderst du in der Family Hub Live-Karte auf deinem Dashboard im visuellen Editor oder per YAML."
       },
       "grocy": {
         "title": "Grocy",
@@ -105,12 +101,10 @@
       },
       "reminders": {
         "title": "Kalendererinnerungen",
-        "description": "Wähle die zu überwachenden Kalender - Family Hub prüft sie auf Termine mit Erinnerung (gesetzt über das Feld 'Erinnere mich' der Kalenderkarte). Lass die Kalender leer, um Erinnerungen auszuschalten. WER benachrichtigt wird, wird jetzt pro Person unter Einstellungen > Benutzer der Kalenderkarte verwaltet, wo jeder Home-Assistant-Login die gewünschten Kalender/Erinnerungen/Zusammenfassungen abonniert - das Standardziel und die Ausnahmen pro Kalender unten sind die ALTEN haushaltsweiten Einstellungen, nur noch als Nachweis aufbewahrt, was diese Installation früher hatte (sie wurden beim ersten Start dieser Version in Startprofile pro Benutzer umgewandelt und werden von nichts mehr gelesen).",
+        "description": "Wähle Kalender für Erinnerungen. Eine leere Auswahl deaktiviert Kalendererinnerungen. Empfänger werden pro Person in den Karteneinstellungen unter Benutzer verwaltet.",
         "data": {
           "calendars": "Zu überwachende Kalender",
-          "default_notify_target": "(Veraltet) Standard-Benachrichtigungsziel",
-          "poll_minutes": "Prüfen alle (Minuten)",
-          "calendar_notify_overrides": "(Veraltet) Benachrichtigungsziele pro Kalender"
+          "poll_minutes": "Prüfen alle (Minuten)"
         }
       },
       "test_notify": {
@@ -125,7 +119,7 @@
         "description": "{summary}"
       },
       "restore_backup": {
-        "title": "Backups",
+        "title": "Sichern & Wiederherstellen",
         "description": "Einen gespeicherten Snapshot wiederherstellen, einen in eine Datei exportieren oder einen Snapshot aus einer Datei importieren.",
         "menu_options": {
           "restore_backup_pick": "Snapshot wiederherstellen",
@@ -166,6 +160,15 @@
         "description": "Lade eine Backup-Datei hoch, die zuvor mit Backup exportieren erstellt wurde (von dieser oder einer anderen Installation). Sie wird als neuer Snapshot hinzugefügt, den du wiederherstellen kannst - nichts ändert sich, bis du ihn danach unter Snapshot wiederherstellen auswählst.",
         "data": {
           "backup_file": "Backup-Datei"
+        }
+      },
+      "notifications": {
+        "title": "Benachrichtigungen",
+        "description": "Kalendererinnerungen konfigurieren und Benachrichtigungen prüfen.",
+        "menu_options": {
+          "reminders": "Kalendererinnerungen",
+          "test_notify": "Benachrichtigung testen",
+          "upcoming": "Anstehende Benachrichtigungen"
         }
       }
     },

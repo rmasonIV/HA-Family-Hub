@@ -82,18 +82,14 @@
         "menu_options": {
           "ai_briefing": "AI Briefing",
           "family_assistant": "Family Assistant",
-          "settings": "Paramètres de Family Hub",
-          "reminders": "Rappels de calendrier",
           "grocy": "Grocy",
-          "test_notify": "Tester une notification",
-          "upcoming": "Notifications à venir",
-          "restore_backup": "Restaurer une sauvegarde",
-          "update": "Mettre à jour Family Hub"
+          "restore_backup": "Sauvegarde et restauration",
+          "update": "Mettre à jour Family Hub",
+          "notifications": "Notifications",
+          "calendar_management": "Calendriers",
+          "mealie": "Mealie",
+          "school_lunch": "Repas scolaire"
         }
-      },
-      "settings": {
-        "title": "Paramètres de Family Hub",
-        "description": "Choisissez Family Assistant ou AI Briefing dans le menu Configurer. Pour modifier les calendriers, la disposition et l’apparence, utilisez l’éditeur visuel ou le YAML de la carte Family Hub Live dans votre tableau de bord."
       },
       "grocy": {
         "title": "Grocy",
@@ -105,12 +101,10 @@
       },
       "reminders": {
         "title": "Rappels de calendrier",
-        "description": "Choisissez les calendriers à surveiller - Family Hub y recherche les événements avec un rappel (défini via le champ « Me le rappeler » de la carte calendrier). Laissez vide pour désactiver les rappels. QUI est notifié se gère désormais par personne depuis Paramètres > Utilisateurs de la carte calendrier, où chaque compte Home Assistant s'abonne aux calendriers/rappels/résumé de son choix - la cible par défaut et les exceptions par calendrier ci-dessous sont les ANCIENS réglages communs au foyer, conservés uniquement comme trace de ce que cette installation utilisait (ils ont été convertis en profils de départ par utilisateur au premier lancement de cette version et ne sont plus lus par rien).",
+        "description": "Choisissez les calendriers pour les rappels. Laissez la liste vide pour les désactiver. Les destinataires sont gérés par personne dans les paramètres de la carte > Utilisateurs.",
         "data": {
           "calendars": "Calendriers à surveiller",
-          "default_notify_target": "(Ancien) Cible de notification par défaut",
-          "poll_minutes": "Vérifier toutes les (minutes)",
-          "calendar_notify_overrides": "(Ancien) Cibles de notification par calendrier"
+          "poll_minutes": "Vérifier toutes les (minutes)"
         }
       },
       "test_notify": {
@@ -125,7 +119,7 @@
         "description": "{summary}"
       },
       "restore_backup": {
-        "title": "Sauvegardes",
+        "title": "Sauvegarde et restauration",
         "description": "Restaurez un instantané enregistré, exportez-en un vers un fichier ou importez un instantané depuis un fichier.",
         "menu_options": {
           "restore_backup_pick": "Restaurer un instantané",
@@ -166,6 +160,15 @@
         "description": "Téléversez un fichier de sauvegarde créé auparavant avec Exporter une sauvegarde (depuis cette installation ou une autre). Il est ajouté comme nouvel instantané restaurable - rien ne change tant que vous ne le choisissez pas ensuite dans Restaurer un instantané.",
         "data": {
           "backup_file": "Fichier de sauvegarde"
+        }
+      },
+      "notifications": {
+        "title": "Notifications",
+        "description": "Configurez les rappels et vérifiez les notifications.",
+        "menu_options": {
+          "reminders": "Rappels de calendrier",
+          "test_notify": "Tester une notification",
+          "upcoming": "Notifications à venir"
         }
       }
     },

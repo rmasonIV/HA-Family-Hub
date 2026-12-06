@@ -78,18 +78,14 @@
       "init": {
         "title": "Family Hub",
         "menu_options": {
-          "settings": "Ustawienia Family Hub",
-          "reminders": "Przypomnienia kalendarza",
           "grocy": "Grocy",
-          "test_notify": "Przetestuj powiadomienie",
-          "upcoming": "Nadchodzące powiadomienia",
-          "restore_backup": "Przywróć kopię zapasową",
-          "update": "Zaktualizuj Family Hub"
+          "restore_backup": "Kopia zapasowa i przywracanie",
+          "update": "Zaktualizuj Family Hub",
+          "notifications": "Powiadomienia",
+          "calendar_management": "Kalendarze",
+          "mealie": "Mealie",
+          "school_lunch": "Obiad szkolny"
         }
-      },
-      "settings": {
-        "title": "Ustawienia Family Hub",
-        "description": "Większość ustawień Family Hub - motyw, powiadomienia dla poszczególnych osób, opcje Obowiązków i Nagród, wygaszacz ekranu i inne - znajduje się w samej karcie kalendarza Family Hub, a nie tutaj. Otwórz dashboard, na którym jest karta, i dotknij przycisku ⚙️ Ustawienia w prawym górnym rogu karty. (Przypomnienia kalendarza, Grocy i aktualizacje konfiguruje się natomiast w tym menu Konfiguruj - zobacz pozostałe opcje.)"
       },
       "grocy": {
         "title": "Grocy",
@@ -101,12 +97,10 @@
       },
       "reminders": {
         "title": "Przypomnienia kalendarza",
-        "description": "Wybierz kalendarze do monitorowania - Family Hub sprawdza w nich wydarzenia z ustawionym przypomnieniem (przez pole 'Przypomnij mi' karty kalendarza). Pozostaw puste, aby wyłączyć przypomnienia. KTO dostaje powiadomienie, ustala się teraz dla każdej osoby w Ustawieniach > Użytkownicy karty kalendarza, gdzie każdy login Home Assistant subskrybuje wybrane kalendarze/przypomnienia/podsumowanie - domyślny cel i wyjątki dla kalendarzy poniżej to STARE ustawienia dla całego domu, zachowane tylko jako zapis tego, czego ta instalacja kiedyś używała (przy pierwszym uruchomieniu tej wersji zostały przekształcone w początkowe profile użytkowników i nic ich już nie odczytuje).",
+        "description": "Wybierz kalendarze dla przypomnień. Pusta lista je wyłącza. Odbiorców ustawia się osobno w ustawieniach karty > Użytkownicy.",
         "data": {
           "calendars": "Kalendarze do monitorowania",
-          "default_notify_target": "(Przestarzałe) Domyślny cel powiadomień",
-          "poll_minutes": "Sprawdzaj co (minuty)",
-          "calendar_notify_overrides": "(Przestarzałe) Cele powiadomień dla kalendarzy"
+          "poll_minutes": "Sprawdzaj co (minuty)"
         }
       },
       "test_notify": {
@@ -121,7 +115,7 @@
         "description": "{summary}"
       },
       "restore_backup": {
-        "title": "Kopie zapasowe",
+        "title": "Kopia zapasowa i przywracanie",
         "description": "Przywróć zapisaną migawkę, wyeksportuj ją do pliku lub zaimportuj migawkę z pliku.",
         "menu_options": {
           "restore_backup_pick": "Przywróć migawkę",
@@ -162,6 +156,15 @@
         "description": "Prześlij plik kopii zapasowej utworzony wcześniej przez Eksportuj kopię zapasową (z tej lub innej instalacji). Zostanie dodany jako nowa migawka do przywrócenia - nic się nie zmieni, dopóki nie wybierzesz jej potem w Przywróć migawkę.",
         "data": {
           "backup_file": "Plik kopii zapasowej"
+        }
+      },
+      "notifications": {
+        "title": "Powiadomienia",
+        "description": "Skonfiguruj przypomnienia i sprawdź powiadomienia.",
+        "menu_options": {
+          "reminders": "Przypomnienia kalendarza",
+          "test_notify": "Przetestuj powiadomienie",
+          "upcoming": "Nadchodzące powiadomienia"
         }
       }
     },

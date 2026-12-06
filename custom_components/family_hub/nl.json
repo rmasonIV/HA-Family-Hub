@@ -78,18 +78,14 @@
       "init": {
         "title": "Family Hub",
         "menu_options": {
-          "settings": "Family Hub-instellingen",
-          "reminders": "Agendaherinneringen",
           "grocy": "Grocy",
-          "test_notify": "Een melding testen",
-          "upcoming": "Komende meldingen",
-          "restore_backup": "Een back-up terugzetten",
-          "update": "Family Hub bijwerken"
+          "restore_backup": "Back-up en herstel",
+          "update": "Family Hub bijwerken",
+          "notifications": "Meldingen",
+          "calendar_management": "Agenda’s",
+          "mealie": "Mealie",
+          "school_lunch": "Schoollunch"
         }
-      },
-      "settings": {
-        "title": "Family Hub-instellingen",
-        "description": "De meeste Family Hub-instellingen - thema, meldingen per persoon, opties voor Klusjes & Beloningen, de schermbeveiliging en meer - staan in de Family Hub-agendakaart zelf, niet hier. Open het dashboard waarop de kaart staat en tik op de knop ⚙️ Instellingen rechtsboven in de kaart. (Agendaherinneringen, Grocy en updates worden juist via dit menu Configureren ingesteld - zie de andere opties hier.)"
       },
       "grocy": {
         "title": "Grocy",
@@ -101,12 +97,10 @@
       },
       "reminders": {
         "title": "Agendaherinneringen",
-        "description": "Kies agenda's om te volgen - Family Hub controleert die op afspraken met een herinnering (ingesteld via het veld 'Herinner me' van de agendakaart). Laat de agenda's leeg om herinneringen uit te zetten. WIE een melding krijgt, wordt nu per persoon beheerd via Instellingen > Gebruikers van de agendakaart, waar elke Home Assistant-login zich abonneert op de agenda's/herinneringen/het overzicht die hij wil - het standaarddoel en de afwijkingen per agenda hieronder zijn de OUDE instellingen voor het hele huishouden, alleen bewaard als overzicht van wat deze installatie vroeger had (ze zijn bij de eerste start van deze versie omgezet naar startprofielen per gebruiker en worden door niets meer gelezen).",
+        "description": "Kies agenda’s voor herinneringen. Laat de lijst leeg om ze uit te schakelen. Ontvangers worden per persoon beheerd in kaartinstellingen > Gebruikers.",
         "data": {
           "calendars": "Te volgen agenda's",
-          "default_notify_target": "(Verouderd) Standaard meldingsdoel",
-          "poll_minutes": "Controleren elke (minuten)",
-          "calendar_notify_overrides": "(Verouderd) Meldingsdoelen per agenda"
+          "poll_minutes": "Controleren elke (minuten)"
         }
       },
       "test_notify": {
@@ -121,7 +115,7 @@
         "description": "{summary}"
       },
       "restore_backup": {
-        "title": "Back-ups",
+        "title": "Back-up en herstel",
         "description": "Zet een opgeslagen momentopname terug, exporteer er een naar een bestand of importeer een momentopname uit een bestand.",
         "menu_options": {
           "restore_backup_pick": "Een momentopname terugzetten",
@@ -162,6 +156,15 @@
         "description": "Upload een back-upbestand dat eerder met Een back-up exporteren is gemaakt (van deze of een andere installatie). Het wordt toegevoegd als nieuwe momentopname die je kunt terugzetten - er verandert niets totdat je het daarna kiest bij Een momentopname terugzetten.",
         "data": {
           "backup_file": "Back-upbestand"
+        }
+      },
+      "notifications": {
+        "title": "Meldingen",
+        "description": "Configureer agenda-herinneringen en controleer meldingen.",
+        "menu_options": {
+          "reminders": "Agendaherinneringen",
+          "test_notify": "Een melding testen",
+          "upcoming": "Komende meldingen"
         }
       }
     },
