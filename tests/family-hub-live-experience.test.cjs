@@ -260,7 +260,12 @@ test('Live Settings edits only the selected HA login calendar grant', async t =>
     dialog.querySelector('[data-save]').click();
     await flush();
     assert.deepEqual(writes.at(-1), {type:'family_hub/assistant/set_access', user_id:'wall', create:value, dictate:false, edit:false, calendars:value ? [] : null});
-    assert.equal(dialog.querySelector('[role=status]').textContent, 'Permission saved.');
+    assert.equal(dialog.querySelector(':scope > [role=status]').textContent, 'Permission saved.');
+    dialog.querySelector('[data-category=ai]').click();
+    assert.equal(dialog.querySelector('#settings-ai').hidden, false);
+    assert.equal(dialog.querySelector('#settings-calendars').hidden, true);
+    dialog.querySelector('[data-category=profiles]').click();
+    assert.equal(dialog.querySelector('#settings-profiles').hidden, false);
     dialog.querySelector('[data-close]').click();
   }
   gear.click();
@@ -268,4 +273,17 @@ test('Live Settings edits only the selected HA login calendar grant', async t =>
   await flush();
   assert.equal(dialog.open, false);
   assert.equal(gear.hidden, true);
+});
+
+test('Month Today returns from another month and selects the HA local day', async t => {
+  const {root} = mount(t);
+  await flush();
+  root.querySelector('#next-month').click();
+  await flush();
+  assert.equal(root.querySelector('.month-day[aria-current="date"]'), null);
+  root.querySelector('#month-today').click();
+  await flush();
+  const today = root.querySelector('.month-day[aria-current="date"]');
+  assert.equal(today.dataset.day, '20');
+  assert.equal(today.getAttribute('aria-expanded'), 'true');
 });

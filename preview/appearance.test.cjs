@@ -216,7 +216,7 @@ test('calendar legend fits one row and keeps every calendar reachable as the car
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(pathToFileURL(join(__dirname, 'live.html')).href+'?legend&capture');
   const legend = page.locator('#calendar-legend');
-  const pins = legend.locator('button:has(.legend-label):visible');
+  const pins = legend.locator('button:not(#other-calendars-button):has(.legend-label):visible');
   const other = page.locator('#other-calendars-button');
   const dialog = page.locator('#other-calendars');
   const rows = dialog.getByRole('checkbox');
@@ -309,7 +309,7 @@ test('legend and modal filter the same events and the editor saves pins across r
     select.value = '1';
     select.dispatchEvent(new Event('change',{bubbles:true}));
   });
-  const ordered = legend.locator('button:has(.legend-label):visible');
+  const ordered = legend.locator('button:not(#other-calendars-button):has(.legend-label):visible');
   assert.equal(await ordered.nth(1).textContent(), 'Family');
   await page.reload();
   await familyEvent.waitFor();
@@ -440,7 +440,7 @@ test('integration calendars leave pins and colors editable on the dashboard', as
   demoUrl.search = '?managed-calendars';
   await page.goto(demoUrl.href);
   await page.locator('.legend-label', {hasText:'Family plans'}).waitFor();
-  assert.deepEqual(await page.locator('.legend-label').allTextContents(), [
+  assert.deepEqual(await page.locator('button:not(#other-calendars-button) > .legend-label').allTextContents(), [
     'School & activities','Family plans','Dinner'
   ]);
   await page.getByText('Preview card settings').click();
