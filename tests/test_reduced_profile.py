@@ -84,6 +84,120 @@ class ReducedProfileTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(conn.results) + len(conn.errors), 1, node.name)
                 self.assertTrue(hasattr(func, '_ws_schema'))
 
+    async def test_calendar_grant_round_trip_and_assistant_access(self):
+        from unittest.mock import AsyncMock
+        api = 'chores_websocket_api.py'
+        runtime = {'permissions': {'wall': {'can_verify': True, 'can_delete_event': False}}}
+        saved = {}
+        async def persist(permissions):
+            saved.update(copy.deepcopy(permissions))
+        runtime['permissions_store'] = NS(async_save=persist)
+        env = {'_entry_data_or_error': lambda *args: runtime,
+               '_is_admin': source_function(api, '_is_admin'), 'asyncio': asyncio,
+               'chores_store': NS(backup_permissions=AsyncMock()),
+               'CHORE_PERMISSIONS': ['can_edit_event', 'can_verify', 'can_delete_event']}
+        env['_update_login_permissions'] = source_function(api, '_update_login_permissions', env=env)
+        admin, wall = Connection(admin=True), Connection(user_id='wall', can_control=True)
+        write = source_function(api, 'ws_set_permissions', env=env)
+        for handler in ('ws_get_permissions', 'ws_set_permissions', 'ws_dashboard_kiosk_users'):
+            await invoke(source_function(api, handler, env=env), wall,
+                         {'id': 1, 'user_id': 'wall', 'can_edit_event': True})
+            self.assertEqual(wall.errors[-1][1], 'forbidden')
+        self.assertFalse(saved)
+        entry = NS(entry_id='test', options={'assistant': {'enabled': True, 'calendars': ['calendar.family']}})
+        hass = NS(config_entries=NS(async_entries=lambda _: [entry]),
+                  data={'family_hub': {'entries': {'test': runtime}}},
+                  states={'calendar.family': NS(state='off', name='Family')})
+        module = 'assistant.py'
+        wall.user.name = "Onlooker"
+        wall.user.is_active = True
+        wall.user.system_generated = False
+        hass.auth = NS(async_get_user=AsyncMock(return_value=wall.user), async_get_users=AsyncMock(return_value=[wall.user]))
+        env.update(DOMAIN='family_hub', OPTION='assistant', PERMISSION_EDIT_EVENT='can_edit_event',
+                   POLICY_CONTROL='control', POLICY_READ='read', writable=lambda state: True,
+                   calendar_settings=NS(targets=lambda opts, purpose, fallback: fallback, rows=lambda opts: None),
+                   _dashboard_kiosk_eligible=source_function(api, '_dashboard_kiosk_eligible'))
+        for name in ('_login_access', '_configured_targets', '_access'):
+            env[name] = source_function(module, name, env=env)
+        read = source_function(module, 'ws_access', env=env, decorators=True)
+        update = source_function(module, 'ws_set_access', env=env, decorators=True)
+        status = source_function(module, 'ws_status', env=env)
+        propose = source_function(module, 'ws_propose', env=env)
+        confirm = source_function(module, 'ws_confirm', env={**env, 'monotonic': lambda: 1})
+        for handler in (read, update):
+            with self.assertRaises(Unauthorized):
+                await invoke(handler, wall, {'id': 1}, hass)
+        await invoke(read, admin, {'id': 1}, hass)
+        self.assertEqual(admin.results[-1][1]['users'][0]['id'], 'wall')
+        await invoke(write, admin, {'id': 2, 'user_id': 'wall', 'can_edit_event': True})
+        self.assertFalse(saved['wall']['live_create_event'])
+        del runtime['permissions']['wall']['live_create_event']  # Simulate a pre-upgrade explicit edit grant.
+        self.assertEqual(env['_access'](hass, wall)[2], {'calendar.family': 'Family'})
+        entry.options['assistant']['default_calendar'] = 'calendar.family'
+        runtime['assistant_pending'] = {'wall': NS(token='preview', status='ready', expires=5, entity_id='calendar.family')}
+        for allowed, calendars, voice in [(False, None, True), (True, [], False), (True, ['calendar.family'], False)]:
+            await invoke(update, admin, {'id': 3, 'user_id': 'wall', 'create': allowed,
+                         'dictate': voice, 'edit': True, 'calendars': calendars}, hass)
+            runtime['permissions'] = copy.deepcopy(saved)
+            await invoke(status, wall, {'id': 4}, hass)
+            result = wall.results[-1][1]
+            self.assertEqual(result['dictate'], voice)
+            self.assertEqual(result['calendars'], {'calendar.family': 'Family'} if allowed and calendars else {})
+            self.assertTrue(saved['wall']['can_verify'])
+            self.assertFalse(saved['wall']['can_delete_event'])
+            if not result['calendars']:
+                if allowed:
+                    self.assertEqual(env['_access'](hass, wall)[0]['default_calendar'], '')
+                await invoke(propose, wall, {'id': 5, 'calendar': 'calendar.family', 'text': 'Event'}, hass)
+                self.assertEqual(wall.results[-1][1]['status'], 'unavailable')
+                await invoke(confirm, wall, {'id': 6, 'proposal_id': 'preview'}, hass)
+                self.assertEqual(wall.results[-1][1]['status'], 'unavailable')
+
+        # New configured calendars stay outside an explicit per-account selection.
+        entry.options['assistant']['calendars'].append('calendar.school')
+        hass.states['calendar.school'] = NS(state='off', name='School')
+        self.assertEqual(env['_access'](hass, wall)[2], {'calendar.family': 'Family'})
+        await invoke(propose, wall, {'id': 7, 'calendar': 'calendar.school', 'text': 'Event'}, hass)
+        self.assertEqual(wall.results[-1][1]['status'], 'unavailable')
+        wall.user.permissions.check_entity = lambda entity, policy: policy != 'control'
+        self.assertFalse(env['_access'](hass, wall)[2])
+        wall.user.permissions.check_entity = lambda entity, policy: policy != 'read'
+        self.assertFalse(env['_access'](hass, wall)[2])
+        runtime['permissions_store'].async_save = AsyncMock(side_effect=OSError)
+        with self.assertRaises(OSError):
+            await invoke(update, admin, {'id': 8, 'user_id': 'wall', 'create': True,
+                         'dictate': True, 'edit': True, 'calendars': None}, hass)
+        self.assertEqual(runtime['permissions'], saved)
+
+    async def test_shared_display_profile_selection_and_review_gate(self):
+        from unittest.mock import AsyncMock, Mock
+        api = 'chores_websocket_api.py'
+        wall = Connection(user_id='wall')
+        parent = Connection(user_id='parent')
+        admin = Connection(admin=True, user_id='owner')
+        tasks = {'dashboard_kiosk_user': 'wall', 'dashboard_profiles': {
+            'girl': {'role': 'child'}, 'dog': {'role': 'pet'},
+            'adult': {'role': 'parent', 'ha_user_id': 'parent'}}}
+        select = source_function(api, '_dashboard_can_select', env={
+            '_dashboard_profiles': source_function(api, '_dashboard_profiles')})
+        self.assertTrue(select(wall, tasks, 'girl'))
+        self.assertTrue(select(wall, tasks, 'dog'))
+        self.assertFalse(select(wall, tasks, 'adult'))
+        self.assertTrue(select(parent, tasks, 'adult'))
+        entry = {'rewards': {'dashboard_tasks': tasks}}
+        apply = Mock(return_value=None)
+        review = source_function(api, 'ws_dashboard_tasks_act', env={
+            '_entry_data_or_error': lambda *args: entry, 'asyncio': asyncio,
+            'vol': NS(Schema=lambda _: dict), '_DASHBOARD_OPS': {'review_claims': {}},
+            '_dashboard_apply': apply, '_save_rewards': AsyncMock(), '_dashboard_state': lambda *args: {}})
+        msg = {'id': 1, 'op': 'review_claims', 'data': {'decision': 'approve', 'claim_ids': ['claim']}}
+        for actor in (wall, parent):
+            await invoke(review, actor, msg)
+            self.assertEqual(actor.errors[-1][1], 'forbidden')
+        apply.assert_not_called()
+        await invoke(review, admin, msg)
+        apply.assert_called_once_with(tasks, 'review_claims', msg['data'], 'owner')
+
     async def test_non_admin_cannot_replace_security_settings(self):
         fn = source_function('__init__.py', '_ws_set_settings', decorators=True)
         with self.assertRaises(Unauthorized):

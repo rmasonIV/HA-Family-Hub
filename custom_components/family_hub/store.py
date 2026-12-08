@@ -153,12 +153,8 @@ async def async_load_rewards(store: Store) -> dict[str, Any]:
     return merged
 
 
-async def async_load_permissions(store: Store) -> dict[str, dict[str, bool]]:
-    """user_id -> {"can_assign": bool, "can_verify": bool,
-    "can_override_rewards": bool}. Only ever grants permissions to
-    non-admin users on top of the hass.user.is_admin baseline - see
-    chores_websocket_api.py's _require_chore_permission, the only code that reads
-    this for an authorization decision."""
+async def async_load_permissions(store: Store) -> dict[str, dict[str, Any]]:
+    """Load per-login grants, including optional Live calendar selections."""
     data = await store.async_load()
     return data if isinstance(data, dict) else {}
 
@@ -317,7 +313,7 @@ async def maybe_restore_rewards_backup(hass: HomeAssistant, store: Store) -> Non
     await _maybe_restore_backup(hass, store, REWARDS_BACKUP_FILENAME, label="rewards")
 
 
-async def backup_permissions(hass: HomeAssistant, permissions: dict[str, dict[str, bool]]) -> None:
+async def backup_permissions(hass: HomeAssistant, permissions: dict[str, dict[str, Any]]) -> None:
     await _backup_data(hass, PERMISSIONS_BACKUP_FILENAME, permissions, label="permissions")
 
 

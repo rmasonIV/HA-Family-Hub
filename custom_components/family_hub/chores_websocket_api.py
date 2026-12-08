@@ -664,9 +664,20 @@ async def _save_rewards(hass: HomeAssistant, entry_data: dict[str, Any]) -> None
     await chores_store.backup_rewards(hass, entry_data["rewards"])
 
 
-async def _save_permissions(hass: HomeAssistant, entry_data: dict[str, Any]) -> None:
-    await entry_data["permissions_store"].async_save(entry_data["permissions"])
-    await chores_store.backup_permissions(hass, entry_data["permissions"])
+async def _update_login_permissions(hass, entry_data, user_id, changes):
+    """Serialize legacy and Live saves; publish the grant after storage succeeds."""
+    async with entry_data.setdefault("permissions_lock", asyncio.Lock()):
+        permissions = dict(entry_data.get("permissions") or {})
+        record = dict(permissions.get(user_id) or {key: False for key in CHORE_PERMISSIONS})
+        # A newly assigned legacy edit grant must not implicitly enable Live creation.
+        if changes.get("can_edit_event") and not record.get("can_edit_event"):
+            record.setdefault("live_create_event", False)
+        record.update(changes)
+        permissions[user_id] = record
+        await entry_data["permissions_store"].async_save(permissions)
+        entry_data["permissions"] = permissions
+        await chores_store.backup_permissions(hass, permissions)
+        return record
 
 
 async def _save_routines(hass: HomeAssistant, entry_data: dict[str, Any]) -> None:
@@ -1841,14 +1852,9 @@ async def ws_set_permissions(hass: HomeAssistant, connection: websocket_api.Acti
     if not _is_admin(connection):
         connection.send_error(msg["id"], "forbidden", "Only a Home Assistant admin account can view/manage chore permissions.")
         return
-    permissions = entry_data.setdefault("permissions", {})
-    entry = dict(permissions.get(msg["user_id"]) or {key: False for key in CHORE_PERMISSIONS})
-    for key in CHORE_PERMISSIONS:
-        if key in msg:
-            entry[key] = bool(msg[key])
-    permissions[msg["user_id"]] = entry
-    await _save_permissions(hass, entry_data)
-    connection.send_result(msg["id"], {"permissions": dict(permissions)})
+    changes = {key: bool(msg[key]) for key in CHORE_PERMISSIONS if key in msg}
+    await _update_login_permissions(hass, entry_data, msg["user_id"], changes)
+    connection.send_result(msg["id"], {"permissions": dict(entry_data["permissions"])})
 
 
 # -------------------------------------------------------------------------- Kiosk PIN login ()
