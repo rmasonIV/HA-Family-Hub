@@ -856,9 +856,10 @@ class FamilyHubOptionsFlow(config_entries.OptionsFlow):
                 selector.EntitySelectorConfig(domain="calendar", multiple=True)
             )} if not managed else {}),
             vol.Optional("default_calendar"): selector.EntitySelector(selector.EntitySelectorConfig(
-                domain="calendar", include_entities=calendar_settings.targets(
+                domain="calendar",
+                **({"include_entities": calendar_settings.targets(
                     self.config_entry.options, "assistant", []
-                ) if managed else None,
+                )} if managed else {}),
             )),
         })
         return self.async_show_form(
