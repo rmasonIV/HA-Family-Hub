@@ -269,3 +269,16 @@ test('Live Settings edits only the selected HA login calendar grant', async t =>
   assert.equal(dialog.open, false);
   assert.equal(gear.hidden, true);
 });
+
+test('Month Today returns from another month and selects the HA local day', async t => {
+  const {root} = mount(t);
+  await flush();
+  root.querySelector('#next-month').click();
+  await flush();
+  assert.equal(root.querySelector('.month-day[aria-current="date"]'), null);
+  root.querySelector('#month-today').click();
+  await flush();
+  const today = root.querySelector('.month-day[aria-current="date"]');
+  assert.equal(today.dataset.day, '20');
+  assert.equal(today.getAttribute('aria-expanded'), 'true');
+});

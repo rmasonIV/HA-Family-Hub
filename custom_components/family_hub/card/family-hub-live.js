@@ -605,6 +605,8 @@ small,.muted{color:#627083}.notice{padding:10px 14px;background:#e6f3ff;border-r
 #calendar-permissions [data-calendars] label{display:block;overflow-wrap:anywhere}
 .view-toggle{display:flex;gap:4px;margin-inline-start:auto}
 .view-toggle [aria-pressed="true"],.month-day[aria-expanded="true"]{background:#dceafb}
+#calendar-permissions-open{min-width:48px;min-height:48px;padding:8px}
+#calendar-permissions-open svg{width:28px;height:28px;display:block;margin:auto;fill:currentColor}
 .period-header{margin-bottom:10px}.period-navigation{display:flex;gap:6px;flex-wrap:wrap}
 .month-content{display:grid;gap:12px}
 .month-content.has-details{grid-template-columns:minmax(0,1fr) minmax(220px,32%)}
@@ -828,7 +830,7 @@ ${decorated ? `<div class="calendar-surround" data-frame="${frame}" data-seasona
 <section class="calendar" aria-label="Family calendar">
 <div class="calendar-header">
   <ul class="calendar-legend" id="calendar-legend" aria-label="Filter by calendar"></ul>
-  <button class="action-button" id="calendar-permissions-open" type="button" aria-label="Settings" title="Settings" hidden>⚙</button>
+  <button class="action-button" id="calendar-permissions-open" type="button" aria-label="Settings" title="Settings" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M19.43 12.98a7.8 7.8 0 0 0 0-1.96l2.11-1.64-2-3.46-2.49 1a7.5 7.5 0 0 0-1.7-.98L15 3.27h-4l-.38 2.67a7.5 7.5 0 0 0-1.7.98l-2.49-1-2 3.46 2.11 1.64a7.8 7.8 0 0 0 0 1.96l-2.11 1.64 2 3.46 2.49-1c.52.4 1.09.73 1.7.98l.38 2.67h4l.35-2.67a7.5 7.5 0 0 0 1.7-.98l2.49 1 2-3.46zM13 15.3a3.3 3.3 0 1 1 0-6.6 3.3 3.3 0 0 1 0 6.6z"/></svg></button>
   <dialog id="calendar-permissions" aria-labelledby="calendar-permissions-title">
     <h3 id="calendar-permissions-title">Calendar permissions</h3>
     <p>Choose a Home Assistant login. Everyone using that login shares this permission across Family Hub profiles.</p>
@@ -913,6 +915,7 @@ ${decorated ? `<div class="calendar-surround" data-frame="${frame}" data-seasona
     <h3 id="month-title"></h3>
     <div class="period-navigation">
       <button class="action-button" id="previous-month" type="button" aria-label="Previous month">‹</button>
+      <button class="action-button" id="month-today" type="button">Today</button>
       <button class="action-button" id="next-month" type="button" aria-label="Next month">›</button>
     </div>
   </div>
@@ -3768,6 +3771,13 @@ function mount(root, host) {
       loadCalendar();
     });
   }
+  document.getElementById('month-today').addEventListener('click', () => {
+    const current = time.dayAt(Date.now());
+    month = monthDate(current);
+    selectedDay = current.getUTCDate();
+    calendarEvents = [];
+    loadCalendar();
+  });
   for (const [id, direction] of [['previous-month', -1], ['next-month', 1]]) {
     document.getElementById(id).addEventListener('click', () => {
       month = monthDate(month, direction);
