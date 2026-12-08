@@ -82,18 +82,14 @@
         "menu_options": {
           "ai_briefing": "AI Briefing",
           "family_assistant": "Family Assistant",
-          "settings": "Ajustes de Family Hub",
-          "reminders": "Recordatorios del calendario",
           "grocy": "Grocy",
-          "test_notify": "Probar una notificación",
-          "upcoming": "Próximas notificaciones",
-          "restore_backup": "Restaurar una copia de seguridad",
-          "update": "Actualizar Family Hub"
+          "restore_backup": "Copia de seguridad y restauración",
+          "update": "Actualizar Family Hub",
+          "notifications": "Notificaciones",
+          "calendar_management": "Calendarios",
+          "mealie": "Mealie",
+          "school_lunch": "Comida escolar"
         }
-      },
-      "settings": {
-        "title": "Ajustes de Family Hub",
-        "description": "Elige Family Assistant o AI Briefing en el menú Configurar. Para cambiar los calendarios, el diseño y la apariencia, edita la tarjeta Family Hub Live de tu panel con el editor visual o mediante YAML."
       },
       "grocy": {
         "title": "Grocy",
@@ -105,12 +101,10 @@
       },
       "reminders": {
         "title": "Recordatorios del calendario",
-        "description": "Elige los calendarios que se vigilarán: Family Hub busca en ellos eventos con recordatorio (definido en el campo 'Recuérdamelo' de la tarjeta de calendario). Deja los calendarios vacíos para desactivar los recordatorios. QUIÉN recibe la notificación ahora se gestiona por persona en Ajustes > Usuarios de la tarjeta de calendario, donde cada inicio de sesión de Home Assistant se suscribe a los calendarios/recordatorios/resumen que quiera; el destino predeterminado y las excepciones por calendario de abajo son los ANTIGUOS ajustes de todo el hogar, conservados solo como registro de lo que tenía esta instalación (se convirtieron en perfiles iniciales por usuario la primera vez que se ejecutó esta versión y ya nada los lee).",
+        "description": "Selecciona los calendarios para recordatorios. Deja la lista vacía para desactivarlos. Los destinatarios se gestionan por persona en Ajustes > Usuarios de la tarjeta.",
         "data": {
           "calendars": "Calendarios a vigilar",
-          "default_notify_target": "(Heredado) Destino de notificación predeterminado",
-          "poll_minutes": "Comprobar cada (minutos)",
-          "calendar_notify_overrides": "(Heredado) Destinos de notificación por calendario"
+          "poll_minutes": "Comprobar cada (minutos)"
         }
       },
       "test_notify": {
@@ -125,7 +119,7 @@
         "description": "{summary}"
       },
       "restore_backup": {
-        "title": "Copias de seguridad",
+        "title": "Copia de seguridad y restauración",
         "description": "Restaura una instantánea guardada, exporta una a un archivo o importa una instantánea desde un archivo.",
         "menu_options": {
           "restore_backup_pick": "Restaurar una instantánea",
@@ -166,6 +160,15 @@
         "description": "Sube un archivo de copia de seguridad creado antes con Exportar una copia de seguridad (de esta instalación u otra). Se añade como una nueva instantánea que puedes restaurar: nada cambia hasta que la elijas después en Restaurar una instantánea.",
         "data": {
           "backup_file": "Archivo de copia de seguridad"
+        }
+      },
+      "notifications": {
+        "title": "Notificaciones",
+        "description": "Configura recordatorios y comprueba las notificaciones.",
+        "menu_options": {
+          "reminders": "Recordatorios del calendario",
+          "test_notify": "Probar una notificación",
+          "upcoming": "Próximas notificaciones"
         }
       }
     },

@@ -82,18 +82,14 @@
         "menu_options": {
           "ai_briefing": "AI Briefing",
           "family_assistant": "Family Assistant",
-          "settings": "Impostazioni di Family Hub",
-          "reminders": "Promemoria del calendario",
           "grocy": "Grocy",
-          "test_notify": "Prova una notifica",
-          "upcoming": "Notifiche in arrivo",
-          "restore_backup": "Ripristina un backup",
-          "update": "Aggiorna Family Hub"
+          "restore_backup": "Backup e ripristino",
+          "update": "Aggiorna Family Hub",
+          "notifications": "Notifiche",
+          "calendar_management": "Calendari",
+          "mealie": "Mealie",
+          "school_lunch": "Mensa scolastica"
         }
-      },
-      "settings": {
-        "title": "Impostazioni di Family Hub",
-        "description": "Scegli Family Assistant o AI Briefing nel menu Configura. Per modificare calendari, disposizione e aspetto, apri la scheda Family Hub Live nella dashboard e usa l’editor visuale o YAML."
       },
       "grocy": {
         "title": "Grocy",
@@ -105,12 +101,10 @@
       },
       "reminders": {
         "title": "Promemoria del calendario",
-        "description": "Scegli i calendari da monitorare - Family Hub li controlla per gli eventi con un promemoria (impostato tramite il campo 'Ricordamelo' della scheda calendario). Lascia vuoto per disattivare i promemoria. CHI riceve la notifica ora si gestisce per persona da Impostazioni > Utenti della scheda calendario, dove ogni account Home Assistant si iscrive ai calendari/promemoria/riepilogo che desidera - la destinazione predefinita e le eccezioni per calendario qui sotto sono le VECCHIE impostazioni per tutta la casa, conservate solo come traccia di ciò che questa installazione usava (sono state convertite in profili iniziali per utente al primo avvio di questa versione e non vengono più lette da nulla).",
+        "description": "Scegli i calendari per i promemoria. Lascia la lista vuota per disattivarli. I destinatari si gestiscono per persona nelle impostazioni della scheda > Utenti.",
         "data": {
           "calendars": "Calendari da monitorare",
-          "default_notify_target": "(Obsoleto) Destinazione di notifica predefinita",
-          "poll_minutes": "Controlla ogni (minuti)",
-          "calendar_notify_overrides": "(Obsoleto) Destinazioni di notifica per calendario"
+          "poll_minutes": "Controlla ogni (minuti)"
         }
       },
       "test_notify": {
@@ -125,7 +119,7 @@
         "description": "{summary}"
       },
       "restore_backup": {
-        "title": "Backup",
+        "title": "Backup e ripristino",
         "description": "Ripristina un'istantanea salvata, esportane una su file o importa un'istantanea da un file.",
         "menu_options": {
           "restore_backup_pick": "Ripristina un'istantanea",
@@ -166,6 +160,15 @@
         "description": "Carica un file di backup creato in precedenza con Esporta un backup (da questa o da un'altra installazione). Viene aggiunto come nuova istantanea ripristinabile - non cambia nulla finché non la scegli poi da Ripristina un'istantanea.",
         "data": {
           "backup_file": "File di backup"
+        }
+      },
+      "notifications": {
+        "title": "Notifiche",
+        "description": "Configura i promemoria e verifica le notifiche.",
+        "menu_options": {
+          "reminders": "Promemoria del calendario",
+          "test_notify": "Prova una notifica",
+          "upcoming": "Notifiche in arrivo"
         }
       }
     },

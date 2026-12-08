@@ -74,7 +74,7 @@ def _notify_target_selector(hass, *, multiple: bool = False) -> selector.Selecto
     )
 
 
-def _build_reminders_schema(hass, defaults: dict[str, Any]) -> vol.Schema:
+def _build_reminders_schema(defaults: dict[str, Any]) -> vol.Schema:
     return vol.Schema(
         {
             vol.Optional(
@@ -83,17 +83,11 @@ def _build_reminders_schema(hass, defaults: dict[str, Any]) -> vol.Schema:
                 selector.EntitySelectorConfig(domain="calendar", multiple=True)
             ),
             vol.Optional(
-                CONF_DEFAULT_NOTIFY, default=defaults.get(CONF_DEFAULT_NOTIFY, "")
-            ): _notify_target_selector(hass),
-            vol.Optional(
                 CONF_POLL_MINUTES,
                 default=defaults.get(CONF_POLL_MINUTES, DEFAULT_POLL_MINUTES),
             ): selector.NumberSelector(
                 selector.NumberSelectorConfig(min=1, max=60, mode=selector.NumberSelectorMode.BOX)
             ),
-            vol.Optional(
-                CONF_OVERRIDES_TEXT, default=defaults.get(CONF_OVERRIDES_TEXT, "")
-            ): selector.TextSelector(selector.TextSelectorConfig(multiline=True)),
         }
     )
 
@@ -592,13 +586,16 @@ class FamilyHubOptionsFlow(config_entries.OptionsFlow):
         return self.async_show_menu(
             step_id="init",
             menu_options=[
-                "settings", "calendar_management", "ai_briefing", "school_lunch", "mealie", "family_assistant", "reminders", "test_notify", "upcoming", "restore_backup",
+                "calendar_management", "family_assistant", "ai_briefing", "mealie",
+                "school_lunch", "notifications", "restore_backup",
             ],
         )
 
-    # Home Assistant's own "Configure" button (Settings -> Devices & Services -> Family Hub -> Configure) already opens this options flow's menu
-    async def async_step_settings(self, user_input: dict[str, Any] | None = None):
-        return self.async_show_form(step_id="settings", data_schema=vol.Schema({}))
+    async def async_step_notifications(self, user_input: dict[str, Any] | None = None):
+        return self.async_show_menu(
+            step_id="notifications",
+            menu_options=["reminders", "test_notify", "upcoming"],
+        )
 
     def _calendar_rows(self):
         options = self.config_entry.options
@@ -931,14 +928,18 @@ class FamilyHubOptionsFlow(config_entries.OptionsFlow):
 
     async def async_step_reminders(self, user_input: dict[str, Any] | None = None):
         if user_input is not None:
-            # Merge onto the existing options rather than replacing them outright - reminders_entity, the Daily Digest settings, notification_click_path
+            # Preserve legacy notification targets and all unrelated options.
             return self.async_create_entry(
-                title="", data={**self.config_entry.options, **_normalize_options(user_input)}
+                title="", data={
+                    **self.config_entry.options,
+                    CONF_CALENDARS: user_input.get(CONF_CALENDARS, []),
+                    CONF_POLL_MINUTES: int(user_input.get(CONF_POLL_MINUTES, DEFAULT_POLL_MINUTES)),
+                }
             )
 
         return self.async_show_form(
             step_id="reminders",
-            data_schema=_build_reminders_schema(self.hass, dict(self.config_entry.options)),
+            data_schema=_build_reminders_schema(dict(self.config_entry.options)),
         )
 
     async def async_step_grocy(self, user_input: dict[str, Any] | None = None):

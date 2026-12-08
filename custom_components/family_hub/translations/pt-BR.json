@@ -82,18 +82,14 @@
         "menu_options": {
           "ai_briefing": "AI Briefing",
           "family_assistant": "Family Assistant",
-          "settings": "Configurações do Family Hub",
-          "reminders": "Lembretes do calendário",
           "grocy": "Grocy",
-          "test_notify": "Testar uma notificação",
-          "upcoming": "Próximas notificações",
-          "restore_backup": "Restaurar um backup",
-          "update": "Atualizar o Family Hub"
+          "restore_backup": "Backup e restauração",
+          "update": "Atualizar o Family Hub",
+          "notifications": "Notificações",
+          "calendar_management": "Calendários",
+          "mealie": "Mealie",
+          "school_lunch": "Almoço escolar"
         }
-      },
-      "settings": {
-        "title": "Configurações do Family Hub",
-        "description": "Escolha Family Assistant ou AI Briefing no menu Configurar. Para alterar os calendários, o layout e a aparência, edite o cartão Family Hub Live no seu painel usando o editor visual ou YAML."
       },
       "grocy": {
         "title": "Grocy",
@@ -105,12 +101,10 @@
       },
       "reminders": {
         "title": "Lembretes do calendário",
-        "description": "Escolha os calendários a monitorar - o Family Hub verifica neles eventos com lembrete (definido no campo 'Lembrar-me' do cartão de calendário). Deixe os calendários vazios para desativar os lembretes. QUEM é notificado agora é gerenciado por pessoa em Configurações > Usuários do cartão de calendário, onde cada login do Home Assistant assina os calendários/lembretes/resumo que quiser - o destino padrão e as exceções por calendário abaixo são as configurações ANTIGAS da casa toda, mantidas apenas como registro do que esta instalação usava (foram convertidas em perfis iniciais por usuário na primeira execução desta versão e não são mais lidas por nada).",
+        "description": "Escolha calendários para lembretes. Deixe a lista vazia para desativá-los. Os destinatários são gerenciados por pessoa nas configurações do cartão > Usuários.",
         "data": {
           "calendars": "Calendários a monitorar",
-          "default_notify_target": "(Legado) Destino de notificação padrão",
-          "poll_minutes": "Verificar a cada (minutos)",
-          "calendar_notify_overrides": "(Legado) Destinos de notificação por calendário"
+          "poll_minutes": "Verificar a cada (minutos)"
         }
       },
       "test_notify": {
@@ -125,7 +119,7 @@
         "description": "{summary}"
       },
       "restore_backup": {
-        "title": "Backups",
+        "title": "Backup e restauração",
         "description": "Restaure um snapshot salvo, exporte um para arquivo ou importe um snapshot de um arquivo.",
         "menu_options": {
           "restore_backup_pick": "Restaurar um snapshot",
@@ -166,6 +160,15 @@
         "description": "Envie um arquivo de backup criado antes com Exportar um backup (desta instalação ou de outra). Ele é adicionado como um novo snapshot que você pode restaurar - nada muda até você escolhê-lo depois em Restaurar um snapshot.",
         "data": {
           "backup_file": "Arquivo de backup"
+        }
+      },
+      "notifications": {
+        "title": "Notificações",
+        "description": "Configure lembretes e verifique as notificações.",
+        "menu_options": {
+          "reminders": "Lembretes do calendário",
+          "test_notify": "Testar uma notificação",
+          "upcoming": "Próximas notificações"
         }
       }
     },

@@ -553,8 +553,22 @@ a granular per-person permissions system.
 - Built-in **Debug Info** panel (Settings → Debug Info) showing fetched
   events, errors per calendar, and current settings.
 - **Test a notification** and **Upcoming notifications preview** steps in
-  Configure, for confirming a notify target works and previewing what's
+  Configure → Notifications, for confirming a notify target works and previewing what's
   queued to fire before waiting around for it.
+
+### Integration configuration menu
+
+Open **Settings → Devices & services → Family Hub → Configure** for Calendars,
+Family Assistant, AI Briefing, Mealie, School Lunch, Notifications, and Backup & Restore.
+Optional features remain accessible even before setup. Dashboard appearance and
+layout are configured in the Family Hub Live card editor or YAML.
+
+Under **Notifications → Calendar reminders**, select calendars to monitor and
+the polling interval. Recipients are managed individually in the calendar card's
+Settings → Users. Legacy household-wide recipient fields are hidden, but their
+stored values are preserved. Test a notification and Upcoming notifications
+are also available in Notifications. Backup & Restore contains the existing
+restore, export, and import actions.
 
 ## Requirements
 
