@@ -19,7 +19,7 @@ import voluptuous as vol
 
 from . import calendar_settings
 from .const import DOMAIN, PERMISSION_EDIT_EVENT
-from .chores_websocket_api import _has_permission
+from .chores_websocket_api import _dashboard_kiosk_eligible, _entry_data_or_error, _update_login_permissions
 
 OPTION = "family_assistant"
 VERSION = 1
@@ -139,6 +139,63 @@ def normalize(data, calendars: list[str], selected: str, default: str, zone: Zon
     return entity_id, fields, default_duration
 
 
+def _login_access(record):
+    """Absent create overrides preserve the existing explicit edit grant."""
+    edit = record.get(PERMISSION_EDIT_EVENT) is True
+    return {
+        "create": record.get("live_create_event", edit) is True,
+        "edit": edit,
+        "dictate": record.get("live_dictate") is True,
+        "calendars": record.get("live_create_calendars"),
+    }
+
+
+def _configured_targets(entry):
+    return calendar_settings.targets(entry.options, "assistant", entry.options.get(OPTION, {}).get("calendars", []))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "family_hub/assistant/access"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_access(hass, connection, msg):
+    runtime = _entry_data_or_error(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    users = [{"id": user.id, "name": user.name or user.id,
+              **_login_access(runtime.get("permissions", {}).get(user.id, {}))}
+             for user in await hass.auth.async_get_users() if _dashboard_kiosk_eligible(user)]
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    connection.send_result(msg["id"], {"users": sorted(users, key=lambda user: user["name"].casefold()),
+                                       "calendars": _configured_targets(entry)})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "family_hub/assistant/set_access",
+    vol.Required("user_id"): str,
+    vol.Required("create"): bool, vol.Required("edit"): bool, vol.Required("dictate"): bool,
+    vol.Required("calendars"): vol.Any(None, [str]),
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_set_access(hass, connection, msg):
+    runtime = _entry_data_or_error(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    user = await hass.auth.async_get_user(msg["user_id"])
+    if not _dashboard_kiosk_eligible(user):
+        connection.send_error(msg["id"], "invalid_user", "Choose an active non-admin login.")
+        return
+    calendars = msg["calendars"]
+    if calendars is not None and not set(calendars).issubset(_configured_targets(hass.config_entries.async_entries(DOMAIN)[0])):
+        connection.send_error(msg["id"], "invalid_calendar", "Calendar configuration changed. Reopen Settings.")
+        return
+    record = await _update_login_permissions(hass, runtime, user.id, {
+        "live_create_event": msg["create"], "live_dictate": msg["dictate"],
+        PERMISSION_EDIT_EVENT: msg["edit"], "live_create_calendars": calendars,
+    })
+    connection.send_result(msg["id"], _login_access(record))
+
+
 def _access(hass, connection):
     """Resolve fresh integration options and caller-authorized targets."""
     entries = hass.config_entries.async_entries(DOMAIN)
@@ -149,10 +206,13 @@ def _access(hass, connection):
     options = entry.options.get(OPTION, {})
     if runtime is None or not options.get("enabled"):
         return {}, {}, {}
-    if not _has_permission(runtime, connection, PERMISSION_EDIT_EVENT):
+    access = _login_access(runtime.get("permissions", {}).get(connection.user.id, {}))
+    if not connection.user.is_admin and not access["create"]:
         return options, runtime, {}
     calendars = {}
-    for entity_id in calendar_settings.targets(entry.options, "assistant", options.get("calendars", [])):
+    for entity_id in _configured_targets(entry):
+        if not connection.user.is_admin and access["calendars"] is not None and entity_id not in access["calendars"]:
+            continue
         state = hass.states.get(entity_id)
         if (writable(state) and state.state not in ("unknown", "unavailable")
                 and connection.user.permissions.check_entity(entity_id, POLICY_CONTROL)
@@ -167,11 +227,13 @@ def _access(hass, connection):
 @websocket_api.websocket_command({vol.Required("type"): "family_hub/assistant/status"})
 @websocket_api.async_response
 async def ws_status(hass, connection, msg):
-    options, _, calendars = _access(hass, connection)
+    options, runtime, calendars = _access(hass, connection)
     connection.send_result(msg["id"], {
         "visible": bool(calendars or connection.user and connection.user.is_admin),
         "calendars": calendars,
         "configured": bool(options.get("ai_task")),
+        "dictate": bool(connection.user and (connection.user.is_admin or
+                        runtime.get("permissions", {}).get(connection.user.id, {}).get("live_dictate") is True)),
     })
 
 
@@ -354,5 +416,5 @@ async def ws_cancel(hass, connection, msg):
 
 
 def register(hass):
-    for command in (ws_status, ws_propose, ws_confirm, ws_cancel):
+    for command in (ws_status, ws_propose, ws_confirm, ws_cancel, ws_access, ws_set_access):
         websocket_api.async_register_command(hass, command)

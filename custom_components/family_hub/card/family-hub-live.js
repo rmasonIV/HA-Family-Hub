@@ -602,6 +602,7 @@ small,.muted{color:#627083}.notice{padding:10px 14px;background:#e6f3ff;border-r
 .calendar-header,.period-header,.detail-header{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .period-header h3,.detail-header h3{margin:0}
 .calendar-header{margin-bottom:8px}
+#calendar-permissions [data-calendars] label{display:block;overflow-wrap:anywhere}
 .view-toggle{display:flex;gap:4px;margin-inline-start:auto}
 .view-toggle [aria-pressed="true"],.month-day[aria-expanded="true"]{background:#dceafb}
 .period-header{margin-bottom:10px}.period-navigation{display:flex;gap:6px;flex-wrap:wrap}
@@ -827,6 +828,23 @@ ${decorated ? `<div class="calendar-surround" data-frame="${frame}" data-seasona
 <section class="calendar" aria-label="Family calendar">
 <div class="calendar-header">
   <ul class="calendar-legend" id="calendar-legend" aria-label="Filter by calendar"></ul>
+  <button class="action-button" id="calendar-permissions-open" type="button" aria-label="Settings" title="Settings" hidden>⚙</button>
+  <dialog id="calendar-permissions" aria-labelledby="calendar-permissions-title">
+    <h3 id="calendar-permissions-title">Calendar permissions</h3>
+    <p>Choose a Home Assistant login. Everyone using that login shares this permission across Family Hub profiles.</p>
+    <label>Home Assistant login <select disabled></select></label>
+    <fieldset disabled><legend>Access for this login</legend>
+      <p><label><input type="checkbox" name="create"> Create Live calendar events</label></p>
+      <label><input type="checkbox" name="inherit"> Use all calendars configured for Assistant</label>
+      <div data-calendars></div>
+      <p><label><input type="checkbox" name="dictate"> Dictate Event Assistant requests</label></p>
+      <p><label><input type="checkbox" name="edit"> Edit/move calendar events in Family Hub</label></p>
+      <small>The older calendar card also uses Edit/move for creation. Live uses the separate create control above.</small>
+    </fieldset>
+    <p role="status"></p>
+    <button class="action-button" type="button" data-save disabled>Save</button>
+    <button class="action-button" type="button" data-close>Close</button>
+  </dialog>
   <div class="view-toggle" role="group" aria-label="Calendar view">
     <button class="action-button" id="week-view" type="button" aria-pressed="true">Week</button>
     <button class="action-button" id="month-view" type="button" aria-pressed="false">Month</button>
@@ -1191,10 +1209,19 @@ function mountAssistant(root, host, reloadCalendar) {
     dictation?.finish();
     dictation = undefined;
   }
-  mic.addEventListener('click', () => {
+  mic.addEventListener('click', async () => {
     if (voiceState === 'listening') { dictation.stop(); return; }
-    if (voiceState !== 'idle' || !dialog.open) return;
+    if (voiceState !== 'idle' || !dialog.open || !host.config.event_assistant_voice || !availability?.dictate) return;
     const current = session;
+    voiceUI('starting', 'Checking dictation access…');
+    let fresh;
+    try { fresh = await call('status'); } catch { /* Fail closed until the next refresh. */ }
+    if (current !== session || !dialog.open) return;
+    if (!fresh?.dictate || !fresh.configured || !Object.keys(fresh.calendars ?? {}).length) {
+      voiceUI('idle', 'Dictation is unavailable for this login.');
+      el('voice').hidden = true;
+      return;
+    }
     cancelVoice();
     dictation = new AssistDictation(host.hass?.connection, host.config.event_assistant_pipeline,
       (state, message) => { if (session === current && dialog.open) voiceUI(state, message); },
@@ -1241,7 +1268,7 @@ function mountAssistant(root, host, reloadCalendar) {
   function setPreview(active) {
     preview.hidden = confirm.hidden = edit.hidden = !active;
     el('request-label').hidden = el('calendar-label').hidden = propose.hidden = active;
-    el('voice').hidden = active || !host.config.event_assistant_voice;
+    el('voice').hidden = active || !host.config.event_assistant_voice || !availability?.dictate;
     if (!active) preview.textContent = '';
   }
 
@@ -1266,7 +1293,7 @@ function mountAssistant(root, host, reloadCalendar) {
     }
     const ready = calendars.length > 0 && availability?.configured;
     voiceUI('idle', '');
-    el('voice').hidden = !ready || !host.config.event_assistant_voice;
+    el('voice').hidden = !ready || !host.config.event_assistant_voice || !availability?.dictate;
     propose.disabled = !ready;
     confirm.disabled = false;
     el('request-label').hidden = el('calendar-label').hidden = propose.hidden = !ready;
@@ -4176,6 +4203,104 @@ class FamilyHubLiveEditor extends HTMLElement {
   }
 }
 
+function mountCalendarPermissions(root, host) {
+  const gear = root.getElementById('calendar-permissions-open');
+  const dialog = root.getElementById('calendar-permissions');
+  const select = dialog.querySelector('select');
+  const fields = dialog.querySelector('fieldset');
+  const input = name => fields.querySelector('[name="' + name + '"]');
+  const choices = fields.querySelector('[data-calendars]');
+  let calendars = [];
+  const save = dialog.querySelector('[data-save]');
+  const status = dialog.querySelector('[role=status]');
+  let grants = new Map();
+  let actor;
+  let request;
+
+  function refresh() {
+    const login = host.hass?.user;
+    const id = login?.is_admin === true ? login.id : undefined;
+    gear.hidden = !id;
+    if (id !== actor) {
+      actor = id;
+      request = undefined;
+      if (dialog.open) dialog.close();
+    }
+  }
+
+  select.onchange = () => {
+    const record = grants.get(select.value);
+    fields.disabled = !record;
+    for (const name of ['create', 'edit', 'dictate']) input(name).checked = record?.[name] === true;
+    input('inherit').checked = record?.calendars == null;
+    choices.replaceChildren();
+    for (const id of calendars) {
+      const label = root.ownerDocument.createElement('label');
+      const check = root.ownerDocument.createElement('input');
+      check.type = 'checkbox';
+      check.value = id;
+      check.checked = record?.calendars?.includes(id) ?? false;
+      label.append(check, id);
+      choices.append(label);
+    }
+    choices.hidden = input('inherit').checked;
+    save.disabled = true;
+    status.textContent = '';
+  };
+  fields.onchange = () => {
+    choices.hidden = input('inherit').checked;
+    save.disabled = false;
+  };
+  dialog.querySelector('[data-close]').onclick = () => dialog.close();
+  gear.onclick = async () => {
+    refresh();
+    if (!actor || dialog.open) return;
+    const pending = request = {};
+    grants.clear();
+    select.replaceChildren(new Option('Choose a login', ''));
+    select.onchange();
+    select.disabled = true;
+    status.textContent = 'Loading accounts…';
+    dialog.showModal();
+    try {
+      const result = await host.hass.callWS({type:'family_hub/assistant/access'});
+      if (request !== pending || !dialog.open) return;
+      const {users} = result;
+      calendars = result.calendars;
+      for (const user of users) {
+        grants.set(user.id, user);
+        select.add(new Option(user.name + ' (' + user.id + ')', user.id));
+      }
+      select.disabled = !users.length;
+      status.textContent = users.length ? '' : 'No active non-admin logins.';
+    } catch {
+      if (request === pending) status.textContent = 'Could not load accounts. Close and reopen Settings to retry.';
+    }
+  };
+  save.onclick = async () => {
+    refresh();
+    if (!actor || !dialog.open || save.disabled || !grants.has(select.value)) return;
+    const pending = request = {};
+    const user_id = select.value;
+    select.disabled = fields.disabled = save.disabled = true;
+    status.textContent = 'Saving…';
+    try {
+      const record = await host.hass.callWS({type:'family_hub/assistant/set_access', user_id,
+        create:input('create').checked, edit:input('edit').checked, dictate:input('dictate').checked,
+        calendars:input('inherit').checked ? null : [...choices.querySelectorAll(':checked')].map(box => box.value)});
+      if (request !== pending) return;
+      grants.set(user_id, record);
+      select.onchange();
+      status.textContent = 'Permission saved.';
+      select.disabled = false;
+    } catch {
+      if (request === pending) status.textContent = 'Save could not be confirmed. Reopen Settings to check the permission.';
+    }
+  };
+  refresh();
+  return refresh;
+}
+
 class FamilyHubLive extends HTMLElement {
   static getConfigElement() { return document.createElement(CARD+'-editor'); }
   static getStubConfig() { return {type:'custom:'+CARD, actions:[], widgets:[]}; }
@@ -4231,6 +4356,7 @@ class FamilyHubLive extends HTMLElement {
     }));
     const root = this.shadowRoot ?? this.attachShadow({mode:'open'});
     root.innerHTML = markup(this.config.appearance);
+    this.refreshPermissions = mountCalendarPermissions(root,this);
     this.view = mount(root,this);
     this.profilesView = mountProfiles(root,this);
     this.profilesView.refresh();
@@ -4280,6 +4406,7 @@ class FamilyHubLive extends HTMLElement {
     const first = !this._hass;
     const zoneChanged = this._hass?.config?.time_zone !== hass?.config?.time_zone;
     this._hass = hass;
+    this.refreshPermissions?.();
     this.profilesView?.refresh();
     this.view?.updateEntities();
     if (first && this.isConnected) this.refreshCalendarSettings();

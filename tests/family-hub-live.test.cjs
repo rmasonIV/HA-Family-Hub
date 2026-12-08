@@ -1174,7 +1174,7 @@ function voiceSetup(t, options = {}) {
   }};
   const result = setup(t, {calendars:['calendar.family'], event_assistant_voice:true,
     ...(options.config ?? {})}, {connection, async callWS(message) {
-    if (message.type === 'family_hub/assistant/status') return {visible:true, configured:true, calendars:{'calendar.family':'Family'}};
+    if (message.type === 'family_hub/assistant/status') return {visible:true, configured:true, dictate:options.allowed?.() ?? true, calendars:{'calendar.family':'Family'}};
     if (message.type === 'assist_pipeline/pipeline/list') return {pipelines:[
       {id:'local',name:'Local Whisper',stt_engine:'stt.whisper'}, {id:'text',name:'Text only'}]};
     throw new Error(message.type);
@@ -1262,6 +1262,7 @@ test('disabled voice stays hidden and insecure contexts preserve typing', async 
   insecure.find('#assistant-open').click();
   insecure.find('#assistant-request').value = 'Keep this';
   insecure.find('#assistant-mic').click();
+  await tick();
   assert.match(insecure.find('#assistant-voice-status').textContent,/HTTPS/);
   assert.equal(insecure.find('#assistant-request').value,'Keep this');
   assert.equal(insecure.find('#assistant-propose').disabled,false);
@@ -1381,4 +1382,18 @@ test('saved visibility waits for the integration calendar list rather than clear
   resolveSettings([...rows,{entity:'calendar.new',display:true}]);
   await tick();
   assert.deepEqual([...reloaded.hiddenCalendars],['calendar.school'],'new calendars stay visible');
+});
+
+test('revoking dictation before capture leaves typed event creation usable', async t => {
+  let allowed = true;
+  const {find, tracks, commands} = voiceSetup(t, {allowed:() => allowed});
+  await tick();
+  find('#assistant-open').click();
+  allowed = false;
+  find('#assistant-mic').click();
+  await tick();
+  assert.equal(find('#assistant-voice').hidden, true);
+  assert.equal(tracks.length, 0);
+  assert.equal(commands.length, 0);
+  assert.equal(find('#assistant-propose').disabled, false);
 });

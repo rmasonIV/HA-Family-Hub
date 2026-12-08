@@ -220,3 +220,52 @@ test('today mode preserves a civil date across browser and HA time zones', async
   assert.doesNotMatch(widget.textContent, /Prior date/);
   assert.equal(view.root.querySelector('#day-details .lunch-day').hidden, true);
 });
+
+test('Live Settings edits only the selected HA login calendar grant', async t => {
+  const {card, root} = mount(t);
+  const original = card.hass;
+  const writes = [];
+  let enabled = false;
+  function signIn(id, is_admin) {
+    card.hass = {...original, user:{id, is_admin}, async callWS(msg) {
+      if (msg.type === 'family_hub/assistant/access') return {
+        users:[{id:'wall', name:'Onlooker', create:enabled, calendars:enabled ? [] : null}],
+        calendars:['calendar.family']};
+      if (msg.type === 'family_hub/assistant/set_access') {
+        writes.push({...msg, calendars:msg.calendars && Array.from(msg.calendars)});
+        enabled = msg.create;
+        return msg;
+      }
+      return original.callWS(msg);
+    }};
+  }
+  const gear = root.querySelector('#calendar-permissions-open');
+  const dialog = root.querySelector('#calendar-permissions');
+  signIn('wall', false);
+  assert.equal(gear.hidden, true);
+  gear.click();
+  assert.equal(dialog.open, false);
+  signIn('wes', true);
+  assert.equal(gear.hidden, false);
+  for (const value of [true, false]) {
+    gear.click();
+    await flush();
+    const select = dialog.querySelector('select');
+    select.value = 'wall';
+    select.onchange();
+    const checkbox = dialog.querySelector('input');
+    assert.equal(checkbox.checked, !value);
+    checkbox.click();
+    dialog.querySelector('[name=inherit]').click();
+    dialog.querySelector('[data-save]').click();
+    await flush();
+    assert.deepEqual(writes.at(-1), {type:'family_hub/assistant/set_access', user_id:'wall', create:value, dictate:false, edit:false, calendars:value ? [] : null});
+    assert.equal(dialog.querySelector('[role=status]').textContent, 'Permission saved.');
+    dialog.querySelector('[data-close]').click();
+  }
+  gear.click();
+  signIn('wall', false);
+  await flush();
+  assert.equal(dialog.open, false);
+  assert.equal(gear.hidden, true);
+});

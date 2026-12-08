@@ -356,7 +356,7 @@
       if (!capture) {
         switch (message.type) {
           case 'family_hub/assistant/status':
-            return {visible:true, configured:true, calendars:{'calendar.family':'Family','calendar.school':'School'}};
+            return {visible:true, configured:true, dictate:true, calendars:{'calendar.family':'Family','calendar.school':'School'}};
           case 'family_hub/assistant/propose': {
             const calendarId = message.calendar || 'calendar.family';
             const sample = event(3,16,message.text.trim().slice(0,120),'');
