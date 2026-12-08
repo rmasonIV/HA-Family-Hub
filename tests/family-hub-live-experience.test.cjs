@@ -260,7 +260,12 @@ test('Live Settings edits only the selected HA login calendar grant', async t =>
     dialog.querySelector('[data-save]').click();
     await flush();
     assert.deepEqual(writes.at(-1), {type:'family_hub/assistant/set_access', user_id:'wall', create:value, dictate:false, edit:false, calendars:value ? [] : null});
-    assert.equal(dialog.querySelector('[role=status]').textContent, 'Permission saved.');
+    assert.equal(dialog.querySelector(':scope > [role=status]').textContent, 'Permission saved.');
+    dialog.querySelector('[data-category=ai]').click();
+    assert.equal(dialog.querySelector('#settings-ai').hidden, false);
+    assert.equal(dialog.querySelector('#settings-calendars').hidden, true);
+    dialog.querySelector('[data-category=profiles]').click();
+    assert.equal(dialog.querySelector('#settings-profiles').hidden, false);
     dialog.querySelector('[data-close]').click();
   }
   gear.click();

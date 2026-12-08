@@ -602,6 +602,13 @@ small,.muted{color:#627083}.notice{padding:10px 14px;background:#e6f3ff;border-r
 .calendar-header,.period-header,.detail-header{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .period-header h3,.detail-header h3{margin:0}
 .calendar-header{margin-bottom:8px}
+#calendar-permissions{box-sizing:border-box;width:min(34rem,calc(100% - 24px))}
+#calendar-permissions fieldset{min-inline-size:0;margin:12px 0}
+#calendar-permissions select{max-inline-size:100%;min-block-size:44px}
+#calendar-permissions nav{display:flex;flex-wrap:wrap;gap:6px;margin-block-end:16px}
+#calendar-permissions nav [aria-pressed=true]{background:var(--fh-tint)}
+#calendar-permissions fieldset[hidden],#calendar-permissions section[hidden]{display:none}
+#calendar-permissions [data-calendars] label{padding-block:6px}
 #calendar-permissions [data-calendars] label{display:block;overflow-wrap:anywhere}
 .view-toggle{display:flex;gap:4px;margin-inline-start:auto}
 .view-toggle [aria-pressed="true"],.month-day[aria-expanded="true"]{background:#dceafb}
@@ -740,7 +747,7 @@ small,.muted,.day-event summary .description-preview {color:var(--secondary-text
 @media(max-width:650px){.kitchen-grid{grid-template-columns:minmax(0,1fr)}}
 .calendar-legend > li {flex:none}
 .calendar-legend > li[hidden],#other-calendar-list label[hidden] {display:none}
-#other-calendars-button {padding-inline:8px;background:var(--fh-tint);font-variant-numeric:tabular-nums;white-space:nowrap}
+#other-calendars-button .legend-label{background:var(--fh-tint);color:inherit;font-variant-numeric:tabular-nums}
 #other-calendars {box-sizing:border-box;width:min(380px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:hidden}
 #other-calendars[open] {display:grid;grid-template-rows:auto auto minmax(0,1fr) auto}
 #other-calendars h2 {margin:0 0 8px;font-size:1.15rem}
@@ -832,17 +839,31 @@ ${decorated ? `<div class="calendar-surround" data-frame="${frame}" data-seasona
   <ul class="calendar-legend" id="calendar-legend" aria-label="Filter by calendar"></ul>
   <button class="action-button" id="calendar-permissions-open" type="button" aria-label="Settings" title="Settings" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M19.43 12.98a7.8 7.8 0 0 0 0-1.96l2.11-1.64-2-3.46-2.49 1a7.5 7.5 0 0 0-1.7-.98L15 3.27h-4l-.38 2.67a7.5 7.5 0 0 0-1.7.98l-2.49-1-2 3.46 2.11 1.64a7.8 7.8 0 0 0 0 1.96l-2.11 1.64 2 3.46 2.49-1c.52.4 1.09.73 1.7.98l.38 2.67h4l.35-2.67a7.5 7.5 0 0 0 1.7-.98l2.49 1 2-3.46zM13 15.3a3.3 3.3 0 1 1 0-6.6 3.3 3.3 0 0 1 0 6.6z"/></svg></button>
   <dialog id="calendar-permissions" aria-labelledby="calendar-permissions-title">
-    <h3 id="calendar-permissions-title">Calendar permissions</h3>
-    <p>Choose a Home Assistant login. Everyone using that login shares this permission across Family Hub profiles.</p>
-    <label>Home Assistant login <select disabled></select></label>
-    <fieldset disabled><legend>Access for this login</legend>
+    <h3 id="calendar-permissions-title">Family Hub Settings</h3>
+    <nav aria-label="Settings categories">
+      <button class="action-button" type="button" data-category="calendars" aria-controls="settings-calendars" aria-pressed="true">Calendars</button>
+      <button class="action-button" type="button" data-category="ai" aria-controls="settings-ai" aria-pressed="false">AI &amp; Dictation</button>
+      <button class="action-button" type="button" data-category="profiles" aria-controls="settings-profiles" aria-pressed="false">Profiles</button>
+    </nav>
+    <section data-account>
+      <label>Home Assistant account <select disabled></select></label>
+      <p>On a shared display, calendar access follows the account signed in to Home Assistant.</p>
+    </section>
+    <fieldset id="settings-calendars" disabled><legend>Calendar access</legend>
       <p><label><input type="checkbox" name="create"> Create Live calendar events</label></p>
       <label><input type="checkbox" name="inherit"> Use all calendars configured for Assistant</label>
       <div data-calendars></div>
-      <p><label><input type="checkbox" name="dictate"> Dictate Event Assistant requests</label></p>
       <p><label><input type="checkbox" name="edit"> Edit/move calendar events in Family Hub</label></p>
       <small>The older calendar card also uses Edit/move for creation. Live uses the separate create control above.</small>
     </fieldset>
+    <fieldset id="settings-ai" data-ai hidden disabled><legend>AI &amp; Dictation</legend>
+      <label><input type="checkbox" name="dictate"> Allow Event Assistant dictation</label>
+    </fieldset>
+    <section id="settings-profiles" hidden>
+      <p>Manage family profiles, linked Home Assistant accounts, and the shared display account.</p>
+      <button class="action-button" type="button" data-manage-profiles>Open profile settings</button>
+      <p data-profile-status role="status"></p>
+    </section>
     <p role="status"></p>
     <button class="action-button" type="button" data-save disabled>Save</button>
     <button class="action-button" type="button" data-close>Close</button>
@@ -2481,6 +2502,9 @@ function mount(root, host) {
   otherButton.setAttribute('aria-haspopup', 'dialog');
   otherButton.setAttribute('aria-controls', otherDialog.id);
   otherButton.onclick = () => otherDialog.showModal();
+  const otherLabel = create('span');
+  otherLabel.className = 'legend-label';
+  otherButton.append(otherLabel);
   otherItem.append(otherButton);
   // Keep the overflow control out of the legend when there are no overflow calendars.
   let overflow = [];
@@ -2501,7 +2525,7 @@ function mount(root, host) {
     }
     if (overflow.length) {
       const visible = overflow.filter(({id}) => isVisible(id)).length;
-      otherButton.textContent = 'Other ('+visible+'/'+overflow.length+')';
+      otherLabel.textContent = 'Other ('+visible+'/'+overflow.length+')';
       otherButton.setAttribute('aria-label', 'Other Calendars ('+visible+'/'+overflow.length+' visible)');
     }
   }
@@ -2535,7 +2559,7 @@ function mount(root, host) {
     lastLegendWidth = width;
     for (const {item} of candidates) item.hidden = false;
     // Reserve space for the largest count so filtering never shifts legend items.
-    otherButton.textContent = 'Other ('+legendItems.length+'/'+legendItems.length+')';
+    otherLabel.textContent = 'Other ('+legendItems.length+'/'+legendItems.length+')';
     legend.append(otherItem);
     const gap = parseFloat(window.getComputedStyle(legend).columnGap) || 0;
     const widths = candidates.map(({item}) => item.getBoundingClientRect().width + gap);
@@ -4218,11 +4242,12 @@ function mountCalendarPermissions(root, host) {
   const dialog = root.getElementById('calendar-permissions');
   const select = dialog.querySelector('select');
   const fields = dialog.querySelector('fieldset');
-  const input = name => fields.querySelector('[name="' + name + '"]');
+  const ai = dialog.querySelector('[data-ai]');
+  const input = name => dialog.querySelector('[name="' + name + '"]');
   const choices = fields.querySelector('[data-calendars]');
   let calendars = [];
   const save = dialog.querySelector('[data-save]');
-  const status = dialog.querySelector('[role=status]');
+  const status = dialog.querySelector(':scope > [role=status]');
   let grants = new Map();
   let actor;
   let request;
@@ -4240,7 +4265,7 @@ function mountCalendarPermissions(root, host) {
 
   select.onchange = () => {
     const record = grants.get(select.value);
-    fields.disabled = !record;
+    fields.disabled = ai.disabled = !record;
     for (const name of ['create', 'edit', 'dictate']) input(name).checked = record?.[name] === true;
     input('inherit').checked = record?.calendars == null;
     choices.replaceChildren();
@@ -4250,16 +4275,42 @@ function mountCalendarPermissions(root, host) {
       check.type = 'checkbox';
       check.value = id;
       check.checked = record?.calendars?.includes(id) ?? false;
-      label.append(check, id);
+      label.append(check, calendarName(host.config, host.hass, id));
       choices.append(label);
     }
     choices.hidden = input('inherit').checked;
     save.disabled = true;
     status.textContent = '';
   };
-  fields.onchange = () => {
+  ai.onchange = fields.onchange = () => {
     choices.hidden = input('inherit').checked;
     save.disabled = false;
+  };
+  const categoryButtons = [...dialog.querySelectorAll('[data-category]')];
+  function showCategory(category) {
+    for (const button of categoryButtons) {
+      const active = button.dataset.category === category;
+      button.setAttribute('aria-pressed', String(active));
+      root.getElementById(button.getAttribute('aria-controls')).hidden = !active;
+    }
+    const profiles = category === 'profiles';
+    dialog.querySelector('[data-account]').hidden = save.hidden = status.hidden = profiles;
+  }
+  for (const button of categoryButtons) {
+    button.onclick = () => showCategory(button.dataset.category);
+  }
+  dialog.querySelector('[data-manage-profiles]').onclick = () => {
+    refresh();
+    if (!actor) return;
+    const profileSettings = root.querySelector('#profile-buttons [data-action="settings"]');
+    if (!profileSettings) {
+      dialog.querySelector('[data-profile-status]').textContent = host.config.profiles
+        ? 'Profile settings are still loading or unavailable.'
+        : 'Enable Profiles in the Live card editor to manage them here.';
+      return;
+    }
+    dialog.close();
+    profileSettings.click();
   };
   dialog.querySelector('[data-close]').onclick = () => dialog.close();
   gear.onclick = async () => {
@@ -4267,6 +4318,7 @@ function mountCalendarPermissions(root, host) {
     if (!actor || dialog.open) return;
     const pending = request = {};
     grants.clear();
+    showCategory('calendars');
     select.replaceChildren(new Option('Choose a login', ''));
     select.onchange();
     select.disabled = true;
@@ -4279,7 +4331,7 @@ function mountCalendarPermissions(root, host) {
       calendars = result.calendars;
       for (const user of users) {
         grants.set(user.id, user);
-        select.add(new Option(user.name + ' (' + user.id + ')', user.id));
+        select.add(new Option(user.name, user.id));
       }
       select.disabled = !users.length;
       status.textContent = users.length ? '' : 'No active non-admin logins.';
@@ -4292,7 +4344,7 @@ function mountCalendarPermissions(root, host) {
     if (!actor || !dialog.open || save.disabled || !grants.has(select.value)) return;
     const pending = request = {};
     const user_id = select.value;
-    select.disabled = fields.disabled = save.disabled = true;
+    select.disabled = fields.disabled = ai.disabled = save.disabled = true;
     status.textContent = 'Saving…';
     try {
       const record = await host.hass.callWS({type:'family_hub/assistant/set_access', user_id,
