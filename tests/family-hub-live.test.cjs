@@ -1481,3 +1481,37 @@ test('Week highlights the HA date at midnight and leaves browsed weeks unmarked'
   find('#previous-week').click();
   assert.equal(current(),null);
 });
+
+test('precipitation converts HA units, preserves temperature bars and distinguishes missing and dry forecasts', async t => {
+  const {card,hass,find,callbacks,window} = setup(t,{weather_entity:'weather.home',default_view:'week'});
+  await tick();
+  const setUnits = (source,target) => {
+    card.hass = {...hass,config:{...hass.config,unit_system:{temperature:'°F',accumulated_precipitation:target}},
+      states:{...hass.states,'weather.home':{attributes:{precipitation_unit:source}}}};
+  };
+  setUnits('mm','in');
+  const show = data => callbacks[0]({forecast:[{datetime:'2026-11-20',temperature:70,templow:50,...data}]});
+  show({precipitation_probability:75,precipitation:12.7});
+  assert.equal(find('.day .precip').getAttribute('aria-label'),'Precipitation chance 75% · Accumulation 0.5 in');
+  assert.ok(find('.day .range'));
+  find('#month-view').click();
+  find('[data-day="20"]').click();
+  assert.match(find('#day-weather .precip').textContent,/0.5 in/);
+  setUnits('in','mm');
+  show({precipitation:1});
+  assert.equal(find('#day-weather .precip').textContent,'25.4 mm');
+  find('#week-view').click();
+  show({precipitation:0,precipitation_probability:30});
+  assert.match(find('.day .precip').textContent,/0 mm/);
+  show({precipitation_probability:30});
+  assert.equal(find('.day .precip').textContent,'30%');
+  window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  show({precipitation:0,precipitation_probability:0});
+  assert.equal(find('.day .precip'),null);
+  find('.weather-button').click();
+  assert.match(find('#forecast-summary').textContent,/Accumulation 0 mm/);
+  show({precipitation:null,precipitation_probability:120});
+  assert.equal(find('.day .precip'),null);
+  find('.weather-button').click();
+  assert.doesNotMatch(find('#forecast-summary').textContent,/Accumulation|chance/);
+});

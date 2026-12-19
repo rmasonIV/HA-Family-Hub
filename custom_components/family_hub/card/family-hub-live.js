@@ -590,6 +590,11 @@ small,.muted{color:#627083}.notice{padding:10px 14px;background:#e6f3ff;border-r
 .range{position:relative;width:6px;height:42px;border-radius:4px;background:linear-gradient(to top,#3b82f6,#ef4444)}
 .day .range{height:90px}
 .weather.horizontal{display:grid;justify-items:stretch;gap:8px;margin:10px 0 8px;padding:10px 12px;border-radius:8px;background:var(--fh-forecast-surface);font-size:.9rem}
+.precip{display:flex;align-items:center;gap:4px;color:inherit;line-height:1.25}
+.precip i{width:5px;height:24px;border-radius:4px;background:linear-gradient(to top,var(--primary-color,#4a90e2) var(--chance),var(--fh-border) var(--chance))}
+.day .precip{flex-direction:column;gap:2px;max-width:44px;font-size:11px}
+.precip-chance{display:flex;align-items:center;gap:3px}
+.weather.horizontal .precip{flex-wrap:wrap;gap:8px}
 .forecast-condition{display:flex;align-items:center;gap:8px;font-weight:600}
 .forecast-condition .forecast-icon{inline-size:40px;block-size:40px;flex:none}
 .forecast-temperatures{display:flex;align-items:center;gap:8px;font-weight:600}
@@ -2339,7 +2344,10 @@ function mount(root, host) {
   const temperatureUnit = () => weatherEntity()?.attributes.temperature_unit
     ?? host.hass?.config?.unit_system?.temperature;
   let lastTemperature;
+  const rainUnits = () => [weatherEntity()?.attributes.precipitation_unit,
+    host.hass?.config?.unit_system?.accumulated_precipitation];
   let lastUnit;
+  let lastRainUnits;
 
   function redrawCalendar(refreshEvents = true) {
     const active = root.activeElement?.dataset;
@@ -2374,7 +2382,7 @@ function mount(root, host) {
         if (!forecast || typeof forecast.datetime !== 'string') continue;
         const instant = Date.parse(forecast.datetime);
         if (!Number.isFinite(instant) || (!forecast.condition && !Number.isFinite(forecast.temperature)
-          && !Number.isFinite(forecast.templow))) continue;
+          && !Number.isFinite(forecast.templow) && !precipitation(forecast).label)) continue;
         const key = /^\d{4}-\d{2}-\d{2}$/.test(forecast.datetime)
           ? forecast.datetime : dateKey(time.dayAt(instant));
         forecasts.set(key, forecast);
@@ -2395,6 +2403,28 @@ function mount(root, host) {
       });
   }
 
+  function precipitation(forecast) {
+    const probability = forecast.precipitation_probability;
+    const chance = Number.isFinite(probability) && probability >= 0 && probability <= 100 ? probability : null;
+    const [entityUnit, preference] = rainUnits();
+    const source = forecast.precipitation_unit ?? entityUnit ?? preference;
+    const target = ['in','mm'].includes(preference) ? preference : source;
+    const depth = forecast.precipitation;
+    let amount = '';
+    if (Number.isFinite(depth) && depth >= 0 && ['in','mm'].includes(source)) {
+      const value = source === target ? depth : target === 'in' ? depth / 25.4 : depth * 25.4;
+      const digits = target === 'in' ? 2 : 1;
+      const rounded = Number(value.toFixed(digits));
+      amount = (value > 0 && !rounded ? (digits === 2 ? '<0.01' : '<0.1') : rounded) + ' ' + target;
+    }
+    const label = [chance !== null && `Precipitation chance ${chance}%`, amount && `Accumulation ${amount}`]
+      .filter(Boolean).join(' · ');
+    if (!chance && !(amount && depth > 0)) return {label,markup:''};
+    const bar = chance === null ? '' : `<span class="precip-chance"><i style="--chance:${chance}%"></i>${chance}%</span>`;
+    const markup = `<span class="precip" role="img" aria-label="${escapeText(label)}">${bar}${amount ? `<span>${escapeText(amount)}</span>` : ''}</span>`;
+    return {label,markup};
+  }
+
   function forecastMarkup(date, index, forecast) {
     const high = forecast.temperature;
     const low = forecast.templow;
@@ -2412,18 +2442,20 @@ function mount(root, host) {
       ? `<span class="range" style="${gradientStyle}" aria-hidden="true">
         ${isToday ? `<span class="current" data-high="${high}" data-low="${low}" ${position === null ? 'hidden' : ''} style="--position:${position ?? 50}%"></span>` : ''}
       </span>` : '';
+    const rain = precipitation(forecast).markup;
     const highLabel = temperature('High', high);
     const lowLabel = temperature('Low', low);
     if (index === null) {
       return `<div class="weather horizontal" aria-label="Daily forecast">
         <div class="forecast-condition">${weatherIcon(forecast, true)}<span>${escapeText(weatherCondition(forecast.condition))}</span></div>
         ${highLabel || lowLabel ? `<div class="forecast-temperatures">${lowLabel}${range}${highLabel}</div>` : ''}
+        ${rain}
       </div>`;
     }
     return `<div class="weather" aria-label="Daily forecast">
       <button class="weather-button" type="button" data-forecast="${index}" aria-haspopup="dialog"
         aria-label="Forecast for ${weekdays[index]} ${date.getUTCDate()}">${weatherIcon(forecast)}</button>
-      ${highLabel}${range}${lowLabel}
+      ${highLabel}${range}${lowLabel}${rain}
     </div>`;
   }
   let request = 0;
@@ -3225,7 +3257,7 @@ function mount(root, host) {
     if (namesChanged) layoutLegend();
     const current = weatherEntity()?.attributes.temperature;
     const unit = temperatureUnit();
-    if (lastUnit !== unit && forecasts.size) {
+    if ((lastUnit !== unit || lastRainUnits !== rainUnits().join()) && forecasts.size) {
       redrawCalendar(false);
     } else if (lastTemperature !== current) {
       for (const marker of root.querySelectorAll('.current[data-high]')) {
@@ -3236,6 +3268,7 @@ function mount(root, host) {
     }
     lastTemperature = current;
     lastUnit = unit;
+    lastRainUnits = rainUnits().join();
     for (const {id, appearance, button, label} of previewLabels) {
       const name = actionName(appearance, hass.states[id], id);
       label.textContent = name;
@@ -3776,7 +3809,7 @@ function mount(root, host) {
       document.getElementById('forecast-summary').textContent = [
         typeof forecast.condition === 'string' && forecast.condition.replace(/[-_]/g, ' '), high && `High ${high}`,
         low && `Low ${low}`, current && `Current ${current}`,
-        Number.isFinite(forecast.precipitation_probability) && `Rain chance ${forecast.precipitation_probability}%`
+        precipitation(forecast).label
       ].filter(Boolean).join(' · ') || 'Forecast unavailable';
       document.getElementById('forecast-details').showModal();
       return;

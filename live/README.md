@@ -84,7 +84,11 @@ In Week, use **‹** and **›** to move one week at a time. **This week** jumps
 
 In Month, today's date has its own marker and the selected date has a tinted cell. Forecast icons appear only for dates with data. Week, Month, and the detail pane use bundled static color icons from [Meteocons](https://github.com/basmilius/meteocons). Select a date to see its events and a full-width forecast panel with the condition, low, high, and temperature gradient. Close the pane with × or by selecting the same date again. The bar uses yellow for spans of at least 18°F or 10°C, and today's marker shows the current temperature when available. Week forecast icons open additional forecast details. Dates use Home Assistant's configured time zone, and temperature values and units come from Home Assistant.
 
-Calendar events refresh every five minutes while the card is open. The refresh updates today's highlight and advances an open pane that was showing today. A pane showing a different date stays on that date. Home Assistant sends daily forecast updates through its weather subscription, and entity updates move the current-temperature marker.
+Week outlines today in the theme's primary color. When precipitation is forecast, the small blue bar shows probability. The depth below it uses Home Assistant's accumulated precipitation unit (inches or millimeters). A provider can supply either value independently. Tap the forecast icon to check reported zero values on dry days.
+
+![Week with today highlighted and precipitation on two days](../images/live/calendar-weather/week.png)
+
+Calendar events refresh every five minutes while the card is open. A separate refresh at Home Assistant midnight updates today's highlight and advances an open pane that was showing today. A pane showing a different date stays on that date. Home Assistant sends daily forecast updates through its weather subscription, and entity updates move the current-temperature marker.
 
 
 ## Household Quick Widgets
