@@ -1422,3 +1422,39 @@ test('external HVAC transitions use only the live supported target and preserve 
   await tick();
   assert.deepEqual(calls.at(-1),{entity_id:thermostatId,target_temp_low:19,target_temp_high:20.5});
 });
+
+test('Reset All Chores confirms only approved manual chores without pending claims', async t => {
+  const chores = [
+    {id:'a',title:'A',claims:[],can_reset:true,occurrence:2},
+    {id:'b',title:'B',claims:[{status:'pending',id:'b1',at:'2026-11-21'}],can_reset:true,occurrence:1}
+  ];
+  const requests = [];
+  const {window,find} = setup(t,{profiles:true},{
+    user:{id:'admin',is_admin:true},
+    async callWS(message) {
+      if (message.type.endsWith('users')) return {users:[]};
+      if (message.op) {
+        requests.push([message.op,JSON.parse(JSON.stringify(message.data))]);
+        chores[0].can_reset = false;
+      }
+      return structuredClone({profiles:[],chores,history:{},catalog:[],requests:[],parent:true});
+    }
+  });
+  window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  await tick();
+  find('[data-action=settings]').click();
+  await tick();
+  const reset = () => find('[data-action=reopen-all]');
+  let prompt;
+  window.confirm = message => { prompt = message; return false; };
+  reset().click();
+  await tick();
+  assert.match(prompt,/Reset 1 approved manual chore.*pending approvals: 1/);
+  assert.equal(requests.length,0);
+  window.confirm = () => true;
+  reset().click();
+  await tick();
+  assert.deepEqual(requests,[['reopen_all',{occurrences:[{item_id:'a',occurrence:2}]}]]);
+  assert.equal(reset(),null);
+  assert.ok(find('[data-action=reopen]'));
+});

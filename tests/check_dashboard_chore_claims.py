@@ -182,6 +182,24 @@ async def check_claims():
         assert availability(custom, kendall)["status"] == "available"
 
 
+        manual = [await create("individual", "manual") for _ in range(3)]
+        for cid in manual:
+            await review([await submit(cid, kendall)])
+        await submit(manual[-1], kamryn)
+        batch = [{"item_id": cid, "occurrence": card(cid)["occurrence"]} for cid in manual]
+        coins = balance("kendall")
+        history = [card(cid)["claims"] for cid in manual]
+        await act(kendall, "reopen_all", "forbidden", occurrences=batch[:2])
+        await act(parent, "reopen_all", "chore_changed", occurrences=batch)
+        assert all(card(cid)["can_reset"] for cid in manual)
+        with patch.object(api, "_save_rewards", AsyncMock(side_effect=OSError())):
+            await act(parent, "reopen_all", "save_failed", occurrences=batch[:2])
+        await act(parent, "reopen_all", occurrences=batch[:2])
+        await act(parent, "reopen_all", "chore_changed", occurrences=batch[:2])
+        assert [card(cid)["can_reset"] for cid in manual] == [False, False, True]
+        assert balance("kendall") == coins and history == [card(cid)["claims"] for cid in manual]
+
+
 async def check_migration():
     old = store.default_rewards()
     rewards = old["dashboard_tasks"]

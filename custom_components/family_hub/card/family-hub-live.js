@@ -1744,6 +1744,13 @@ function mountProfiles(root, host) {
       `<label><input type="checkbox" name="${name}" value="${escapeText(profile.id)}" ${selected.includes(profile.id) ? 'checked' : ''}>
         ${escapeText(profile.name)}${profile.enabled ? '' : ' · Archived'}</label>`).join('');
 
+  function resetSelection() {
+    const pending = state.chores.filter(chore => chore.claims?.some(row => row.status === 'pending'));
+    const occurrences = state.chores.filter(chore => chore.can_reset && !pending.includes(chore))
+      .map(({id,occurrence}) => ({item_id:id,occurrence}));
+    return {occurrences, excluded:pending.length};
+  }
+
   function claimApprovals() {
     const pending = state.chores.flatMap(chore => chore.claims || []).filter(claim => claim.status === 'pending')
       .sort((first,second) => first.at.localeCompare(second.at));
@@ -1754,7 +1761,8 @@ function mountProfiles(root, host) {
           input('reason','Reason (optional)','','text','maxlength="240"'),'Reject claim')}</details>`,
       button('approve-claim','Approve',claim.id)))) : '<p>No chores waiting for approval.</p>';
     const completed = state.chores.filter(chore => chore.can_reset);
-    return queue + (completed.length ? list(completed.map(chore =>
+    const reset = resetSelection().occurrences.length ? button('reopen-all','Reset All Chores') : '';
+    return queue + reset + (completed.length ? list(completed.map(chore =>
       row(`<strong>${escapeText(chore.title)}</strong><p>Approved · Manual reset</p>`,
         button('reopen','Open for next time',chore.id)))) : '');
   }
@@ -2062,6 +2070,12 @@ function mountProfiles(root, host) {
       if (window.confirm('Remove this reward from the catalog? Existing requests will stay in history.')) {
         await act('retire_reward',{item_id:key});
       }
+    } else if (action === 'reopen-all') {
+      const {occurrences,excluded} = resetSelection();
+      const count = occurrences.length;
+      const message = `Reset ${count} approved manual ${count === 1 ? 'chore' : 'chores'}? Points and history will stay. ` +
+        `Excluded due to pending approvals: ${excluded}. Automatic schedules will stay unchanged.`;
+      if (count && window.confirm(message)) await act('reopen_all',{occurrences});
     } else if (action === 'approve-all-claims') {
       const claim_ids = [...body.querySelectorAll('[data-action="approve-claim"]')].map(item => item.dataset.key);
       if (claim_ids.length && window.confirm(`Approve ${claim_ids.length} pending ${claim_ids.length === 1 ? 'claim' : 'claims'}?`)) {

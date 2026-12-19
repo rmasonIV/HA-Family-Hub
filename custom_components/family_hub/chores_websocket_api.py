@@ -3963,6 +3963,12 @@ def _dashboard_can_select(connection, rewards, profile_id):
     return profile["role"] in ("child", "pet") and rewards.get("dashboard_kiosk_user") == user.id
 
 
+def _can_reopen(chore, current):
+    return chore["recurrence"] == "manual" and any(
+        row["occurrence"] == current and row["status"] == "approved" for row in chore["history"]
+    )
+
+
 def _dashboard_state(connection, rewards):
     profiles = _dashboard_profiles(rewards)
     admin = bool(connection.user and connection.user.is_admin)
@@ -4016,9 +4022,7 @@ def _dashboard_state(connection, rewards):
                 if card.get("subject_profile_id") not in visible:
                     card.pop("subject_profile_id", None)
                     card.pop("care_type", None)
-            can_reset = chore["recurrence"] == "manual" and any(
-                row["occurrence"] == current and row["status"] == "approved" for row in recent
-            )
+            can_reset = admin and _can_reopen(chore, current)
             last = next(iter(recent), None)
             # Keep the shared/manual projection for older dashboard clients.
             chores.append(card | {"id": chore_id, "occurrence": current, "availability": availability,
@@ -4103,6 +4107,9 @@ _DASHBOARD_OPS = {
     "approve_chores": {vol.Required("occurrences"): vol.All([{
         vol.Required("item_id"): _DASHBOARD_ID, vol.Required("occurrence"): vol.All(int, vol.Range(min=0)),
     }], vol.Length(max=100))},
+    "reopen_all": {vol.Required("occurrences"): vol.All([{
+        vol.Required("item_id"): _DASHBOARD_ID, vol.Required("occurrence"): vol.All(int, vol.Range(min=0)),
+    }], vol.Length(min=1, max=100))},
     "reopen": {vol.Required("item_id"): _DASHBOARD_ID,
                vol.Required("occurrence"): vol.All(int, vol.Range(min=0))},
     "return_chore": {vol.Required("item_id"): _DASHBOARD_ID,
@@ -4246,7 +4253,20 @@ def _dashboard_apply(rewards, op, data, actor):
         if "subject_profile_id" in data or "care_type" in data:
             chore.update(subject_profile_id=subject_id, care_type=care_type)
         chores[target or "fh_chore_" + secrets.token_hex(8)] = chore
-    elif op in ("submit", "manual_award", "reopen", "return_chore"):
+    elif op in ("reopen", "reopen_all"):
+        # Validate the entire confirmed snapshot while holding the dashboard lock.
+        selected = {}
+        for item in data.get("occurrences", [data]):
+            key = item["item_id"]
+            chore = chores.get(key)
+            if (not chore or key in selected or chore["revision"] != item["occurrence"]
+                    or not _can_reopen(chore, item["occurrence"])
+                    or (op == "reopen_all" and any(row["status"] == "pending" for row in chore["history"]))):
+                raise reward_engine.RewardError("chore_changed", "Chores changed. Nothing reset. Refresh and try again.")
+            selected[key] = chore
+        for chore in selected.values():
+            chore["revision"] += 1
+    elif op in ("submit", "manual_award", "return_chore"):
         chore = chores.get(target)
         if not chore:
             raise reward_engine.RewardError("chore_changed", "This chore has already changed.")
@@ -4261,10 +4281,6 @@ def _dashboard_apply(rewards, op, data, actor):
             return dashboard_claims.submit(
                 rewards, chore, target, ids, now_dt, current, actor, data.get("request_id"), manual=manual
             )
-        elif op == "reopen" and chore["recurrence"] == "manual" and any(
-            row["occurrence"] == current and row["status"] == "approved" for row in chore["history"]
-        ):
-            chore["revision"] += 1
         elif op == "return_chore" and chore["claim_mode"] == "shared" and chore["recurrence"] == "manual":
             claim = dashboard_claims.find_claim(chores, f"{target}:{current}")
             if not claim or claim["status"] != "pending":
@@ -4351,7 +4367,15 @@ async def ws_dashboard_tasks_act(hass, connection, msg):
         except reward_engine.RewardError as err:
             connection.send_error(msg["id"], err.code, str(err))
             return
-        await _save_rewards(hass, entry)
+        try:
+            await _save_rewards(hass, entry)
+        except Exception:
+            if op != "reopen_all":
+                raise
+            for item in data["occurrences"]:
+                rewards["dashboard_chores"][item["item_id"]]["revision"] = item["occurrence"]
+            connection.send_error(msg["id"], "save_failed", "Could not save the reset. Refresh and try again.")
+            return
     if request and op == "submit":
         await _notify_pending_claim(hass)
     elif request and op == "request":
