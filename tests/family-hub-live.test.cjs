@@ -811,7 +811,7 @@ test('thermostat supports range mode, read-only modes, missing features, and ser
     if (requests.length === 1) throw new Error('Service unavailable');
   });
   for (const mode of ['off','auto','unavailable','unknown']) {
-    publish(mode);
+    publish(mode, {temperature:null});
     assert.equal(buttons(0)[1].disabled, true, mode);
   }
   assert.match(tile.textContent, /Unavailable/);
@@ -1396,4 +1396,29 @@ test('revoking dictation before capture leaves typed event creation usable', asy
   assert.equal(tracks.length, 0);
   assert.equal(commands.length, 0);
   assert.equal(find('#assistant-propose').disabled, false);
+});
+
+test('external HVAC transitions use only the live supported target and preserve range separation', async t => {
+  const calls = [];
+  const {buttons, publish, tile} = setupThermostat(t, async (_, service, data) => {
+    assert.equal(service, 'set_temperature');
+    calls.push(JSON.parse(JSON.stringify(data)));
+  });
+  for (const state of ['cool','heat','auto']) {
+    publish(state, {hvac_modes:undefined, supported_features:1});
+    for (const button of buttons(0)) {
+      button.click();
+      await tick();
+    }
+  }
+  assert.deepEqual(calls, [19.5,20.5,19.5,20.5,19.5,20.5].map(temperature => ({entity_id:thermostatId,temperature})));
+  const range = {target_temp_low:19,target_temp_high:20,min_temp_diff:1};
+  publish('auto',range);
+  assert.match(tile.textContent,/No adjustable target/);
+  assert.ok(buttons(0)[0].disabled);
+  publish('auto',{...range,temperature:null});
+  assert.ok(buttons(1)[1].disabled && buttons(2)[0].disabled);
+  buttons(2)[1].click();
+  await tick();
+  assert.deepEqual(calls.at(-1),{entity_id:thermostatId,target_temp_low:19,target_temp_high:20.5});
 });

@@ -1432,23 +1432,34 @@ function mountAssistant(root, host, reloadCalendar) {
 
 const CLIMATE_SETPOINTS = {temperature:'Target', target_temp_low:'Low target', target_temp_high:'High target'};
 
+function climateTarget(entity) {
+  const {state:mode, attributes:a} = entity ?? {};
+  if (!a || (a.hvac_modes != null && (!Array.isArray(a.hvac_modes) || !a.hvac_modes.includes(mode)))) return;
+  const single = (a.supported_features & 1) && Number.isFinite(a.temperature);
+  const range = (a.supported_features & 2) && Number.isFinite(a.target_temp_low) && Number.isFinite(a.target_temp_high);
+  if (mode === 'heat' || mode === 'cool') return single ? 'single' : undefined;
+  if (mode === 'heat_cool') return range ? 'range' : undefined;
+  // Auto can schedule a single target or a range. Never guess between two live targets.
+  if (mode === 'auto' && Boolean(single) !== Boolean(range)) return single ? 'single' : 'range';
+}
+
 function climateAdjustment(entity, key, direction) {
-  const {state:mode, attributes} = entity ?? {};
-  if (!Array.isArray(attributes?.hvac_modes) || !attributes.hvac_modes.includes(mode)) return;
-  const range = mode === 'heat_cool';
-  if (range ? key === 'temperature' : key !== 'temperature' || !['heat','cool'].includes(mode)) return;
-  const feature = range ? 2 : 1; // Home Assistant ClimateEntityFeature target range / single target.
-  if (!(attributes.supported_features & feature)) return;
+  const kind = climateTarget(entity);
+  const range = kind === 'range';
+  if (!kind || range === (key === 'temperature')) return;
+  const {attributes} = entity;
   const {min_temp:min, max_temp:max, target_temp_step:reportedStep} = attributes;
   const target = attributes[key];
   if (![min, max, target].every(Number.isFinite)) return;
-  const step = Number.isFinite(reportedStep) && reportedStep > 0 ? reportedStep : 1;
+  const step = reportedStep ?? 1;
+  if (!Number.isFinite(step) || step <= 0) return;
   const next = Number((target + direction * step).toFixed(8));
   if (next === target || next < min || next > max) return;
   if (!range) return {temperature:next};
   const low = key === 'target_temp_low' ? next : attributes.target_temp_low;
   const high = key === 'target_temp_high' ? next : attributes.target_temp_high;
   if (!Number.isFinite(low) || !Number.isFinite(high) || low < min || high > max || low >= high) return;
+  if (Number.isFinite(attributes.min_temp_diff) && high - low + 1e-8 < attributes.min_temp_diff) return;
   return {target_temp_low:low, target_temp_high:high};
 }
 
@@ -1537,8 +1548,16 @@ function mountClimateAction(controls, host, id) {
     const format = value => available && Number.isFinite(value) ? value + unit : '—';
     indoor.textContent = available ? 'Indoor ' + format(attributes.current_temperature) : 'Unavailable';
     heading.setAttribute('aria-label', `Open ${name} details. ${indoor.textContent}`);
+    const kind = climateTarget(entity);
+    const disabled = !kind || ![attributes.min_temp, attributes.max_temp].every(Number.isFinite)
+      || !(Number.isFinite(attributes.target_temp_step ?? 1) && (attributes.target_temp_step ?? 1) > 0);
+    if (disabled || status.dataset.mode !== entity?.state) {
+      status.dataset.mode = entity?.state ?? '';
+      status.hidden = !disabled || !available;
+      status.textContent = disabled && available ? 'No adjustable target in this mode. Open thermostat details.' : '';
+    }
     for (const {key, title, row, value, buttons} of rows) {
-      row.hidden = (key !== 'temperature') !== (entity?.state === 'heat_cool');
+      row.hidden = (key !== 'temperature') !== (kind === 'range');
       value.textContent = format(attributes[key]);
       for (const {button, verb, direction} of buttons) {
         button.setAttribute('aria-label', verb + ' ' + name + ' ' + title.toLowerCase());
