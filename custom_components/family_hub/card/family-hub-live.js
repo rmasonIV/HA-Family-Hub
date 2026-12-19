@@ -573,6 +573,8 @@ small,.muted{color:#627083}.notice{padding:10px 14px;background:#e6f3ff;border-r
 .days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px}
 .day{border:1px solid #dce2e9;border-radius:9px;min-height:180px;padding:8px;overflow-wrap:anywhere}
 .day,.month-day{box-shadow:0 2px 4px #22304714,0 1px 1px #2230470a}
+.day[aria-current="date"]{outline:2px solid var(--primary-color,#4a90e2);outline-offset:-2px;background:color-mix(in srgb,var(--primary-color,#4a90e2) 9%,var(--fh-surface))}
+.day[aria-current="date"] .day-heading{font-weight:800;text-decoration:underline;text-underline-offset:3px}
 .day-heading{display:block;width:100%;min-height:44px;margin-bottom:4px;border:0;border-radius:6px;background:transparent;color:inherit;font-weight:700;text-align:center}
 .day-heading:hover,.day-heading:focus-visible{background:#eaf1fa}
 #week-day-details{width:min(540px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow-y:auto;overscroll-behavior:contain}
@@ -2642,6 +2644,7 @@ function mount(root, host) {
     event.summary, event.description ?? '', event.location ?? '',
   ]);
   let retryTimer;
+  let midnightTimer;
   const endpoint = value => value.dateTime ? new Date(value.dateTime) : time.midnight(new Date(value.date));
 
   function scheduleCalendarRefresh() {
@@ -2709,6 +2712,11 @@ function mount(root, host) {
         }
       }
       today = newToday;
+    }
+    window.clearTimeout(midnightTimer);
+    if (host.isConnected) {
+      const nextMidnight = +time.midnight(addDays(today, 1));
+      midnightTimer = window.setTimeout(loadCalendar, Math.max(1, nextMidnight - Date.now()));
     }
     const nextWeekStart = browsedWeek ?? currentWeek();
     if (+weekStart !== +nextWeekStart) {
@@ -3703,7 +3711,7 @@ function mount(root, host) {
       if (title.textContent !== label) title.textContent = label;
       weekDays.innerHTML = weekDates.map((date, index) => {
         const forecast = forecasts.get(dateKey(date));
-        return `<article class="day${forecast ? ' has-weather' : ''}">
+        return `<article class="day${forecast ? ' has-weather' : ''}"${+date === +today ? ' aria-current="date"' : ''}>
         <button type="button" class="day-heading" data-week-day="${index}" aria-haspopup="dialog" aria-label="View events for ${weekdays[index]} ${date.getUTCDate()}">${weekdays[index]} ${date.getUTCDate()}</button>
         ${forecast ? forecastMarkup(date, index, forecast) : ''}
         <div class="events">${eventCards(eventsOn(date))}</div>
@@ -3860,6 +3868,7 @@ function mount(root, host) {
     if (recipeDialog.open) recipeDialog.close();
     resumeIdle();
     window.clearTimeout(retryTimer);
+    window.clearTimeout(midnightTimer);
     stopWeather();
     stopBriefingSubscription();
     assistant.stop();

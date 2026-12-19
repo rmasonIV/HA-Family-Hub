@@ -1458,3 +1458,26 @@ test('Reset All Chores confirms only approved manual chores without pending clai
   assert.equal(reset(),null);
   assert.ok(find('[data-action=reopen]'));
 });
+
+test('Week highlights the HA date at midnight and leaves browsed weeks unmarked', async t => {
+  const {window,card,find} = setup(t,{default_view:'week'});
+  await tick();
+  const current = () => find('#week-days [aria-current=date] .day-heading');
+  assert.equal(current().textContent,'Fri 20');
+  let midnight;
+  const original = window.setTimeout.bind(window);
+  window.setTimeout = (fn,ms) => {
+    if (ms === 4 * 3600000) midnight = fn;
+    else return original(fn,ms);
+  };
+  await card.view.loadCalendar();
+  window.Date.now = () => Date.parse('2026-11-21T06:00:00Z');
+  await midnight();
+  assert.equal(current().textContent,'Sat 21');
+  find('#next-week').click();
+  assert.equal(current(),null);
+  find('#previous-week').click();
+  assert.equal(current().textContent,'Sat 21');
+  find('#previous-week').click();
+  assert.equal(current(),null);
+});
