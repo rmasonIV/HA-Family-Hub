@@ -107,6 +107,12 @@
           "poll_minutes": "Controleren elke (minuten)"
         }
       },
+      "chore_approvals": {
+        "title": "Goedkeuring van taken",
+        "data": {
+          "chore_approval_targets": "Meldingsdoelen voor ouders"
+        }
+      },
       "test_notify": {
         "title": "Een melding testen",
         "description": "Kies een geregistreerd meldingsdoel en Family Hub stuurt er meteen een testbericht naartoe - los van agenda's of herinneringen. Gebruik dit om te controleren of een apparaat bereikbaar is voordat je het aan een agenda koppelt, of om de bezorging van meldingen uit te sluiten als herinneringen niet aankomen.",
@@ -167,6 +173,7 @@
         "description": "Configureer agenda-herinneringen en controleer meldingen.",
         "menu_options": {
           "reminders": "Agendaherinneringen",
+          "chore_approvals": "Goedkeuring van taken",
           "test_notify": "Een melding testen",
           "upcoming": "Komende meldingen"
         }

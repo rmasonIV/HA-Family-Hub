@@ -107,6 +107,12 @@
           "poll_minutes": "Controlla ogni (minuti)"
         }
       },
+      "chore_approvals": {
+        "title": "Approvazione attività",
+        "data": {
+          "chore_approval_targets": "Destinatari delle notifiche per i genitori"
+        }
+      },
       "test_notify": {
         "title": "Prova una notifica",
         "description": "Scegli una qualsiasi destinazione di notifica registrata e Family Hub le invierà subito un messaggio di prova - indipendentemente da calendari o promemoria. Usalo per verificare che un dispositivo sia raggiungibile prima di collegarlo a un calendario, o per escludere problemi di consegna se i promemoria non arrivano.",
@@ -167,6 +173,7 @@
         "description": "Configura i promemoria e verifica le notifiche.",
         "menu_options": {
           "reminders": "Promemoria del calendario",
+          "chore_approvals": "Approvazione attività",
           "test_notify": "Prova una notifica",
           "upcoming": "Notifiche in arrivo"
         }

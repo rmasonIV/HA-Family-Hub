@@ -35,6 +35,7 @@ from .const import (
     CONF_CALENDARS,
     CONF_DAILY_DIGEST_ENABLED,
     CONF_DAILY_DIGEST_TIME,
+    CONF_CHORE_NOTIFY,
     CONF_DEFAULT_NOTIFY,
     CONF_GROCY_API_KEY,
     CONF_GROCY_URL,
@@ -594,7 +595,7 @@ class FamilyHubOptionsFlow(config_entries.OptionsFlow):
     async def async_step_notifications(self, user_input: dict[str, Any] | None = None):
         return self.async_show_menu(
             step_id="notifications",
-            menu_options=["reminders", "test_notify", "upcoming"],
+            menu_options=["reminders", "chore_approvals", "test_notify", "upcoming"],
         )
 
     def _calendar_rows(self):
@@ -944,6 +945,29 @@ class FamilyHubOptionsFlow(config_entries.OptionsFlow):
 
     async def async_step_grocy(self, user_input: dict[str, Any] | None = None):
         return self.async_abort(reason="feature_disabled")
+
+    async def async_step_chore_approvals(self, user_input=None):
+        """Only explicitly selected parent devices receive Live approval requests."""
+        options = self.config_entry.options
+        errors = {}
+        if user_input is not None:
+            targets = list(dict.fromkeys(value.strip().lower() for value in user_input.get(CONF_CHORE_NOTIFY, [])))
+            for target in targets:
+                split = _split_notify_target(target)
+                if not split or not self.hass.services.has_service(*split):
+                    errors["base"] = "invalid_target"
+                    break
+            else:
+                return self.async_create_entry(title="", data={**options, CONF_CHORE_NOTIFY: targets})
+        return self.async_show_form(
+            step_id="chore_approvals",
+            data_schema=vol.Schema({
+                vol.Optional(CONF_CHORE_NOTIFY, default=options.get(CONF_CHORE_NOTIFY, [])):
+                    _notify_target_selector(self.hass, multiple=True),
+            }),
+            errors=errors,
+            description_placeholders={"target": target} if errors else {},
+        )
 
     async def async_step_test_notify(self, user_input: dict[str, Any] | None = None):
         """Fire a one-off notification at any registered notify.* target right now, independent of calendars/reminders"""

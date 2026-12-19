@@ -107,6 +107,12 @@
           "poll_minutes": "Sprawdzaj co (minuty)"
         }
       },
+      "chore_approvals": {
+        "title": "Zatwierdzanie zadań",
+        "data": {
+          "chore_approval_targets": "Odbiorcy powiadomień dla rodziców"
+        }
+      },
       "test_notify": {
         "title": "Przetestuj powiadomienie",
         "description": "Wybierz dowolny zarejestrowany cel powiadomień, a Family Hub od razu wyśle do niego wiadomość testową - niezależnie od kalendarzy i przypomnień. Użyj tego, aby sprawdzić, czy urządzenie jest osiągalne, zanim podłączysz je do kalendarza, albo aby wykluczyć problem z dostarczaniem, jeśli przypomnienia nie docierają.",
@@ -167,6 +173,7 @@
         "description": "Skonfiguruj przypomnienia i sprawdź powiadomienia.",
         "menu_options": {
           "reminders": "Przypomnienia kalendarza",
+          "chore_approvals": "Zatwierdzanie zadań",
           "test_notify": "Przetestuj powiadomienie",
           "upcoming": "Nadchodzące powiadomienia"
         }

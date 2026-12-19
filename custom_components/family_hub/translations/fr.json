@@ -107,6 +107,12 @@
           "poll_minutes": "Vérifier toutes les (minutes)"
         }
       },
+      "chore_approvals": {
+        "title": "Approbation des tâches",
+        "data": {
+          "chore_approval_targets": "Destinataires des notifications parentales"
+        }
+      },
       "test_notify": {
         "title": "Tester une notification",
         "description": "Choisissez une cible de notification enregistrée et Family Hub lui enverra immédiatement un message de test - indépendamment des calendriers ou des rappels. Utile pour vérifier qu'un appareil est joignable avant de l'associer à un calendrier, ou pour mettre en cause (ou non) l'envoi des notifications si les rappels n'arrivent pas.",
@@ -167,6 +173,7 @@
         "description": "Configurez les rappels et vérifiez les notifications.",
         "menu_options": {
           "reminders": "Rappels de calendrier",
+          "chore_approvals": "Approbation des tâches",
           "test_notify": "Tester une notification",
           "upcoming": "Notifications à venir"
         }

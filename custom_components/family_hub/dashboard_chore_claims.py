@@ -186,3 +186,6 @@ def submit(rewards, chore, chore_id, profile_ids, now, current, actor, request_i
             })
         if manual or not chore["requires_approval"]:
             review(rewards, claim, "approve", actor if manual else None, at)
+    # A child submission creates exactly one claim. Replays return early above.
+    if not manual and chore["requires_approval"]:
+        return claim

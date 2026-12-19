@@ -207,6 +207,12 @@
           "poll_minutes": "Check every (minutes)"
         }
       },
+      "chore_approvals": {
+        "title": "Chore approvals",
+        "data": {
+          "chore_approval_targets": "Parent notification targets (leave empty to disable)"
+        }
+      },
       "test_notify": {
         "title": "Test a notification",
         "description": "Pick any registered notify target and Family Hub will send it a test message right now - independent of calendars or reminders. Use this to confirm a device is reachable before wiring it into a calendar, or to rule notify delivery in or out if reminders aren't arriving.",
@@ -260,6 +266,7 @@
         "description": "Configure calendar reminders and troubleshoot notification delivery.",
         "menu_options": {
           "reminders": "Calendar reminders",
+          "chore_approvals": "Chore approvals",
           "test_notify": "Test a notification",
           "upcoming": "Upcoming notifications"
         }

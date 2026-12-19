@@ -107,6 +107,12 @@
           "poll_minutes": "Verificar a cada (minutos)"
         }
       },
+      "chore_approvals": {
+        "title": "Aprovação de tarefas",
+        "data": {
+          "chore_approval_targets": "Destinatários das notificações dos pais"
+        }
+      },
       "test_notify": {
         "title": "Testar uma notificação",
         "description": "Escolha qualquer destino de notificação registrado e o Family Hub enviará uma mensagem de teste agora mesmo - independente de calendários ou lembretes. Use isto para confirmar que um dispositivo está acessível antes de ligá-lo a um calendário, ou para confirmar ou descartar problemas de entrega se os lembretes não estiverem chegando.",
@@ -167,6 +173,7 @@
         "description": "Configure lembretes e verifique as notificações.",
         "menu_options": {
           "reminders": "Lembretes do calendário",
+          "chore_approvals": "Aprovação de tarefas",
           "test_notify": "Testar uma notificação",
           "upcoming": "Próximas notificações"
         }
