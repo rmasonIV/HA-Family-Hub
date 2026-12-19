@@ -107,6 +107,12 @@
           "poll_minutes": "Prüfen alle (Minuten)"
         }
       },
+      "chore_approvals": {
+        "title": "Aufgabenfreigaben",
+        "data": {
+          "chore_approval_targets": "Benachrichtigungsziele der Eltern"
+        }
+      },
       "test_notify": {
         "title": "Benachrichtigung testen",
         "description": "Wähle ein registriertes Benachrichtigungsziel und Family Hub schickt sofort eine Testnachricht dorthin - unabhängig von Kalendern oder Erinnerungen. So prüfst du, ob ein Gerät erreichbar ist, bevor du es mit einem Kalender verknüpfst, oder ob die Zustellung schuld ist, wenn Erinnerungen nicht ankommen.",
@@ -167,6 +173,7 @@
         "description": "Kalendererinnerungen konfigurieren und Benachrichtigungen prüfen.",
         "menu_options": {
           "reminders": "Kalendererinnerungen",
+          "chore_approvals": "Aufgabenfreigaben",
           "test_notify": "Benachrichtigung testen",
           "upcoming": "Anstehende Benachrichtigungen"
         }

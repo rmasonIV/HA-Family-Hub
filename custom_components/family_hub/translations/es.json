@@ -107,6 +107,12 @@
           "poll_minutes": "Comprobar cada (minutos)"
         }
       },
+      "chore_approvals": {
+        "title": "Aprobación de tareas",
+        "data": {
+          "chore_approval_targets": "Destinos de notificación de los padres"
+        }
+      },
       "test_notify": {
         "title": "Probar una notificación",
         "description": "Elige cualquier destino de notificación registrado y Family Hub le enviará ahora mismo un mensaje de prueba, sin depender de calendarios ni recordatorios. Úsalo para confirmar que un dispositivo está accesible antes de vincularlo a un calendario, o para descartar problemas de entrega si los recordatorios no llegan.",
@@ -167,6 +173,7 @@
         "description": "Configura recordatorios y comprueba las notificaciones.",
         "menu_options": {
           "reminders": "Recordatorios del calendario",
+          "chore_approvals": "Aprobación de tareas",
           "test_notify": "Probar una notificación",
           "upcoming": "Próximas notificaciones"
         }

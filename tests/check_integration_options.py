@@ -33,7 +33,7 @@ class IntegrationOptionsTests(IsolatedAsyncioTestCase):
         ]
         self.assertEqual(list(menu["menu_options"]), expected)
         for step, children in (
-            ("notifications", ["reminders", "test_notify", "upcoming"]),
+            ("notifications", ["reminders", "chore_approvals", "test_notify", "upcoming"]),
             ("restore_backup", ["restore_backup_pick", "export_backup", "import_backup"]),
             ("calendar_management", ["calendar_source", "calendar_add", "calendar_select"]),
         ):
@@ -45,7 +45,7 @@ class IntegrationOptionsTests(IsolatedAsyncioTestCase):
             steps = json.loads(path.read_text())["options"]["step"]
             self.assertTrue(set(expected) <= set(steps["init"]["menu_options"]), path)
             self.assertEqual(set(steps["notifications"]["menu_options"]),
-                             {"reminders", "test_notify", "upcoming"}, path)
+                             {"reminders", "chore_approvals", "test_notify", "upcoming"}, path)
 
     async def test_reminders_preserve_legacy_and_unrelated_options(self):
         for previous in ({}, {
@@ -64,6 +64,15 @@ class IntegrationOptionsTests(IsolatedAsyncioTestCase):
             self.assertEqual(result["data"], {
                 **previous, CONF_CALENDARS: [], CONF_POLL_MINUTES: 5,
             })
+
+    async def test_chore_targets(self):
+        self.entry.options = {"unrelated": True}
+        target = "notify.mobile_app_parent"
+        values = {"chore_approval_targets": [target, target]}
+        self.assertTrue((await self.flow.async_step_chore_approvals(values))["errors"])
+        self.hass.services.async_register("notify", "mobile_app_parent", lambda call: None)
+        result = await self.flow.async_step_chore_approvals(values)
+        self.assertEqual(result["data"], {"unrelated": True, "chore_approval_targets": [target]})
 
     async def test_notification_tools_open(self):
         self.assertEqual((await self.flow.async_step_test_notify())["type"], "form")

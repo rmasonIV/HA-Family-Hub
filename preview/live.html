@@ -88,7 +88,8 @@
   const days = Array.from({length:7}, (_, index) => new Date(Date.UTC(2026, 5, 7 + index, 17)));
   const forecast = days.map((date,index) => ({
     datetime:date.toISOString(), condition:['sunny','partlycloudy','rainy'][index%3],
-    temperature:74+index, templow:55+index, precipitation_probability:index%3 === 2 ? 75 : 10
+    temperature:74+index, templow:55+index, precipitation_probability:index%3 === 2 ? 75 : 0,
+    precipitation:index%3 === 2 ? 0.35 : 0
   }));
   const event = (index,hour,summary,location) => {
     const start = new Date(days[0]); start.setUTCDate(start.getUTCDate() + index); start.setUTCHours(hour+5);
@@ -310,7 +311,7 @@
       'cover.garage':state('Garage','closed'),
       'switch.porch':state('Porch outlet','on'),
       'script.movie_time':state('Movie time','off'),
-      'weather.home':state('Home forecast','sunny',{temperature:68,temperature_unit:'°F'}),
+      'weather.home':state('Home forecast','sunny',{temperature:68,temperature_unit:'°F',precipitation_unit:'in'}),
       'sensor.outdoor_temperature':state('Outdoor temperature','68',{unit_of_measurement:'°F'}),
       'sensor.humidity':state('Living room humidity','48',{unit_of_measurement:'%'})
     },

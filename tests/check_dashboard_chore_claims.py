@@ -29,12 +29,17 @@ async def check_claims():
     parent = Connection("parent", admin=True)
     kendall, kamryn, outsider = [Connection(pid) for pid in ("kendall", "kamryn", "outsider")]
     entry = {"rewards": stored}
+    target = "notify.mobile_app_parent"
+    config = SimpleNamespace(options={api.CONF_CHORE_NOTIFY: [target, target]})
+    push = AsyncMock()
+    hass = SimpleNamespace(config_entries=SimpleNamespace(async_entries=lambda _: [config]),
+                           services=SimpleNamespace(has_service=lambda *args: True, async_call=push))
     clock = utc("2026-03-07T12:00:00")
     request_number = 0
 
     async def act(connection, op, error=None, **data):
         connection.error = None
-        await api.ws_dashboard_tasks_act.__wrapped__(None, connection, {"id": 1, "op": op, "data": data})
+        await api.ws_dashboard_tasks_act.__wrapped__(hass, connection, {"id": 1, "op": op, "data": data})
         assert connection.error == error, (op, connection.error, error)
         return connection.result
 
@@ -80,13 +85,21 @@ async def check_claims():
         individual = await create("individual", "daily")
         assert all(row["id"] != individual for row in state(outsider)["chores"])
         await submit(individual, outsider, "chore_changed")
-        first = await submit(individual, kendall)
+        key = request_id()
+        first = await submit(individual, kendall, request_id=key)
+        await submit(individual, kendall, request_id=key)
+        push.assert_awaited_once()
+        assert push.await_args.args[:2] == ("notify", "mobile_app_parent")
+        assert "Approvals" in push.await_args.args[2]["message"]
+        push.side_effect = RuntimeError("private details")
         await submit(individual, kendall, "chore_changed")
         assert availability(individual, kamryn)["status"] == "available"
         await review([first], client=kendall, error="forbidden")
         await review([first])
         assert balance("kendall") == 4 and availability(individual, kamryn)["status"] == "available"
         second = await submit(individual, kamryn)
+        push.side_effect = None
+        assert push.await_count == 2
         await asyncio.gather(review([second]), review([second], client=Connection("other-parent", admin=True)))
         assert balance("kamryn") == 4
         assert availability(individual, kendall) == {"status": "approved", "next_at": "2026-03-08T00:00:00-06:00"}
@@ -167,6 +180,24 @@ async def check_claims():
         assert availability(custom, kendall)["next_at"] == "2026-03-15T00:00:00-05:00"
         clock = utc("2026-03-15T05:00:00")
         assert availability(custom, kendall)["status"] == "available"
+
+
+        manual = [await create("individual", "manual") for _ in range(3)]
+        for cid in manual:
+            await review([await submit(cid, kendall)])
+        await submit(manual[-1], kamryn)
+        batch = [{"item_id": cid, "occurrence": card(cid)["occurrence"]} for cid in manual]
+        coins = balance("kendall")
+        history = [card(cid)["claims"] for cid in manual]
+        await act(kendall, "reopen_all", "forbidden", occurrences=batch[:2])
+        await act(parent, "reopen_all", "chore_changed", occurrences=batch)
+        assert all(card(cid)["can_reset"] for cid in manual)
+        with patch.object(api, "_save_rewards", AsyncMock(side_effect=OSError())):
+            await act(parent, "reopen_all", "save_failed", occurrences=batch[:2])
+        await act(parent, "reopen_all", occurrences=batch[:2])
+        await act(parent, "reopen_all", "chore_changed", occurrences=batch[:2])
+        assert [card(cid)["can_reset"] for cid in manual] == [False, False, True]
+        assert balance("kendall") == coins and history == [card(cid)["claims"] for cid in manual]
 
 
 async def check_migration():

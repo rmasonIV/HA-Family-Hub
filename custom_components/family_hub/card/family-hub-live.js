@@ -573,6 +573,8 @@ small,.muted{color:#627083}.notice{padding:10px 14px;background:#e6f3ff;border-r
 .days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px}
 .day{border:1px solid #dce2e9;border-radius:9px;min-height:180px;padding:8px;overflow-wrap:anywhere}
 .day,.month-day{box-shadow:0 2px 4px #22304714,0 1px 1px #2230470a}
+.day[aria-current="date"]{outline:2px solid var(--primary-color,#4a90e2);outline-offset:-2px;background:color-mix(in srgb,var(--primary-color,#4a90e2) 9%,var(--fh-surface))}
+.day[aria-current="date"] .day-heading{font-weight:800;text-decoration:underline;text-underline-offset:3px}
 .day-heading{display:block;width:100%;min-height:44px;margin-bottom:4px;border:0;border-radius:6px;background:transparent;color:inherit;font-weight:700;text-align:center}
 .day-heading:hover,.day-heading:focus-visible{background:#eaf1fa}
 #week-day-details{width:min(540px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow-y:auto;overscroll-behavior:contain}
@@ -588,6 +590,11 @@ small,.muted{color:#627083}.notice{padding:10px 14px;background:#e6f3ff;border-r
 .range{position:relative;width:6px;height:42px;border-radius:4px;background:linear-gradient(to top,#3b82f6,#ef4444)}
 .day .range{height:90px}
 .weather.horizontal{display:grid;justify-items:stretch;gap:8px;margin:10px 0 8px;padding:10px 12px;border-radius:8px;background:var(--fh-forecast-surface);font-size:.9rem}
+.precip{display:flex;align-items:center;gap:4px;color:inherit;line-height:1.25}
+.precip i{width:5px;height:24px;border-radius:4px;background:linear-gradient(to top,var(--primary-color,#4a90e2) var(--chance),var(--fh-border) var(--chance))}
+.day .precip{flex-direction:column;gap:2px;max-width:44px;font-size:11px}
+.precip-chance{display:flex;align-items:center;gap:3px}
+.weather.horizontal .precip{flex-wrap:wrap;gap:8px}
 .forecast-condition{display:flex;align-items:center;gap:8px;font-weight:600}
 .forecast-condition .forecast-icon{inline-size:40px;block-size:40px;flex:none}
 .forecast-temperatures{display:flex;align-items:center;gap:8px;font-weight:600}
@@ -1432,23 +1439,34 @@ function mountAssistant(root, host, reloadCalendar) {
 
 const CLIMATE_SETPOINTS = {temperature:'Target', target_temp_low:'Low target', target_temp_high:'High target'};
 
+function climateTarget(entity) {
+  const {state:mode, attributes:a} = entity ?? {};
+  if (!a || (a.hvac_modes != null && (!Array.isArray(a.hvac_modes) || !a.hvac_modes.includes(mode)))) return;
+  const single = (a.supported_features & 1) && Number.isFinite(a.temperature);
+  const range = (a.supported_features & 2) && Number.isFinite(a.target_temp_low) && Number.isFinite(a.target_temp_high);
+  if (mode === 'heat' || mode === 'cool') return single ? 'single' : undefined;
+  if (mode === 'heat_cool') return range ? 'range' : undefined;
+  // Auto can schedule a single target or a range. Never guess between two live targets.
+  if (mode === 'auto' && Boolean(single) !== Boolean(range)) return single ? 'single' : 'range';
+}
+
 function climateAdjustment(entity, key, direction) {
-  const {state:mode, attributes} = entity ?? {};
-  if (!Array.isArray(attributes?.hvac_modes) || !attributes.hvac_modes.includes(mode)) return;
-  const range = mode === 'heat_cool';
-  if (range ? key === 'temperature' : key !== 'temperature' || !['heat','cool'].includes(mode)) return;
-  const feature = range ? 2 : 1; // Home Assistant ClimateEntityFeature target range / single target.
-  if (!(attributes.supported_features & feature)) return;
+  const kind = climateTarget(entity);
+  const range = kind === 'range';
+  if (!kind || range === (key === 'temperature')) return;
+  const {attributes} = entity;
   const {min_temp:min, max_temp:max, target_temp_step:reportedStep} = attributes;
   const target = attributes[key];
   if (![min, max, target].every(Number.isFinite)) return;
-  const step = Number.isFinite(reportedStep) && reportedStep > 0 ? reportedStep : 1;
+  const step = reportedStep ?? 1;
+  if (!Number.isFinite(step) || step <= 0) return;
   const next = Number((target + direction * step).toFixed(8));
   if (next === target || next < min || next > max) return;
   if (!range) return {temperature:next};
   const low = key === 'target_temp_low' ? next : attributes.target_temp_low;
   const high = key === 'target_temp_high' ? next : attributes.target_temp_high;
   if (!Number.isFinite(low) || !Number.isFinite(high) || low < min || high > max || low >= high) return;
+  if (Number.isFinite(attributes.min_temp_diff) && high - low + 1e-8 < attributes.min_temp_diff) return;
   return {target_temp_low:low, target_temp_high:high};
 }
 
@@ -1537,8 +1555,16 @@ function mountClimateAction(controls, host, id) {
     const format = value => available && Number.isFinite(value) ? value + unit : '—';
     indoor.textContent = available ? 'Indoor ' + format(attributes.current_temperature) : 'Unavailable';
     heading.setAttribute('aria-label', `Open ${name} details. ${indoor.textContent}`);
+    const kind = climateTarget(entity);
+    const disabled = !kind || ![attributes.min_temp, attributes.max_temp].every(Number.isFinite)
+      || !(Number.isFinite(attributes.target_temp_step ?? 1) && (attributes.target_temp_step ?? 1) > 0);
+    if (disabled || status.dataset.mode !== entity?.state) {
+      status.dataset.mode = entity?.state ?? '';
+      status.hidden = !disabled || !available;
+      status.textContent = disabled && available ? 'No adjustable target in this mode. Open thermostat details.' : '';
+    }
     for (const {key, title, row, value, buttons} of rows) {
-      row.hidden = (key !== 'temperature') !== (entity?.state === 'heat_cool');
+      row.hidden = (key !== 'temperature') !== (kind === 'range');
       value.textContent = format(attributes[key]);
       for (const {button, verb, direction} of buttons) {
         button.setAttribute('aria-label', verb + ' ' + name + ' ' + title.toLowerCase());
@@ -1725,6 +1751,13 @@ function mountProfiles(root, host) {
       `<label><input type="checkbox" name="${name}" value="${escapeText(profile.id)}" ${selected.includes(profile.id) ? 'checked' : ''}>
         ${escapeText(profile.name)}${profile.enabled ? '' : ' · Archived'}</label>`).join('');
 
+  function resetSelection() {
+    const pending = state.chores.filter(chore => chore.claims?.some(row => row.status === 'pending'));
+    const occurrences = state.chores.filter(chore => chore.can_reset && !pending.includes(chore))
+      .map(({id,occurrence}) => ({item_id:id,occurrence}));
+    return {occurrences, excluded:pending.length};
+  }
+
   function claimApprovals() {
     const pending = state.chores.flatMap(chore => chore.claims || []).filter(claim => claim.status === 'pending')
       .sort((first,second) => first.at.localeCompare(second.at));
@@ -1735,7 +1768,8 @@ function mountProfiles(root, host) {
           input('reason','Reason (optional)','','text','maxlength="240"'),'Reject claim')}</details>`,
       button('approve-claim','Approve',claim.id)))) : '<p>No chores waiting for approval.</p>';
     const completed = state.chores.filter(chore => chore.can_reset);
-    return queue + (completed.length ? list(completed.map(chore =>
+    const reset = resetSelection().occurrences.length ? button('reopen-all','Reset All Chores') : '';
+    return queue + reset + (completed.length ? list(completed.map(chore =>
       row(`<strong>${escapeText(chore.title)}</strong><p>Approved · Manual reset</p>`,
         button('reopen','Open for next time',chore.id)))) : '');
   }
@@ -2043,6 +2077,12 @@ function mountProfiles(root, host) {
       if (window.confirm('Remove this reward from the catalog? Existing requests will stay in history.')) {
         await act('retire_reward',{item_id:key});
       }
+    } else if (action === 'reopen-all') {
+      const {occurrences,excluded} = resetSelection();
+      const count = occurrences.length;
+      const message = `Reset ${count} approved manual ${count === 1 ? 'chore' : 'chores'}? Points and history will stay. ` +
+        `Excluded due to pending approvals: ${excluded}. Automatic schedules will stay unchanged.`;
+      if (count && window.confirm(message)) await act('reopen_all',{occurrences});
     } else if (action === 'approve-all-claims') {
       const claim_ids = [...body.querySelectorAll('[data-action="approve-claim"]')].map(item => item.dataset.key);
       if (claim_ids.length && window.confirm(`Approve ${claim_ids.length} pending ${claim_ids.length === 1 ? 'claim' : 'claims'}?`)) {
@@ -2304,7 +2344,10 @@ function mount(root, host) {
   const temperatureUnit = () => weatherEntity()?.attributes.temperature_unit
     ?? host.hass?.config?.unit_system?.temperature;
   let lastTemperature;
+  const rainUnits = () => [weatherEntity()?.attributes.precipitation_unit,
+    host.hass?.config?.unit_system?.accumulated_precipitation];
   let lastUnit;
+  let lastRainUnits;
 
   function redrawCalendar(refreshEvents = true) {
     const active = root.activeElement?.dataset;
@@ -2339,7 +2382,7 @@ function mount(root, host) {
         if (!forecast || typeof forecast.datetime !== 'string') continue;
         const instant = Date.parse(forecast.datetime);
         if (!Number.isFinite(instant) || (!forecast.condition && !Number.isFinite(forecast.temperature)
-          && !Number.isFinite(forecast.templow))) continue;
+          && !Number.isFinite(forecast.templow) && !precipitation(forecast).label)) continue;
         const key = /^\d{4}-\d{2}-\d{2}$/.test(forecast.datetime)
           ? forecast.datetime : dateKey(time.dayAt(instant));
         forecasts.set(key, forecast);
@@ -2360,6 +2403,28 @@ function mount(root, host) {
       });
   }
 
+  function precipitation(forecast) {
+    const probability = forecast.precipitation_probability;
+    const chance = Number.isFinite(probability) && probability >= 0 && probability <= 100 ? probability : null;
+    const [entityUnit, preference] = rainUnits();
+    const source = forecast.precipitation_unit ?? entityUnit ?? preference;
+    const target = ['in','mm'].includes(preference) ? preference : source;
+    const depth = forecast.precipitation;
+    let amount = '';
+    if (Number.isFinite(depth) && depth >= 0 && ['in','mm'].includes(source)) {
+      const value = source === target ? depth : target === 'in' ? depth / 25.4 : depth * 25.4;
+      const digits = target === 'in' ? 2 : 1;
+      const rounded = Number(value.toFixed(digits));
+      amount = (value > 0 && !rounded ? (digits === 2 ? '<0.01' : '<0.1') : rounded) + ' ' + target;
+    }
+    const label = [chance !== null && `Precipitation chance ${chance}%`, amount && `Accumulation ${amount}`]
+      .filter(Boolean).join(' · ');
+    if (!chance && !(amount && depth > 0)) return {label,markup:''};
+    const bar = chance === null ? '' : `<span class="precip-chance"><i style="--chance:${chance}%"></i>${chance}%</span>`;
+    const markup = `<span class="precip" role="img" aria-label="${escapeText(label)}">${bar}${amount ? `<span>${escapeText(amount)}</span>` : ''}</span>`;
+    return {label,markup};
+  }
+
   function forecastMarkup(date, index, forecast) {
     const high = forecast.temperature;
     const low = forecast.templow;
@@ -2377,18 +2442,20 @@ function mount(root, host) {
       ? `<span class="range" style="${gradientStyle}" aria-hidden="true">
         ${isToday ? `<span class="current" data-high="${high}" data-low="${low}" ${position === null ? 'hidden' : ''} style="--position:${position ?? 50}%"></span>` : ''}
       </span>` : '';
+    const rain = precipitation(forecast).markup;
     const highLabel = temperature('High', high);
     const lowLabel = temperature('Low', low);
     if (index === null) {
       return `<div class="weather horizontal" aria-label="Daily forecast">
         <div class="forecast-condition">${weatherIcon(forecast, true)}<span>${escapeText(weatherCondition(forecast.condition))}</span></div>
         ${highLabel || lowLabel ? `<div class="forecast-temperatures">${lowLabel}${range}${highLabel}</div>` : ''}
+        ${rain}
       </div>`;
     }
     return `<div class="weather" aria-label="Daily forecast">
       <button class="weather-button" type="button" data-forecast="${index}" aria-haspopup="dialog"
         aria-label="Forecast for ${weekdays[index]} ${date.getUTCDate()}">${weatherIcon(forecast)}</button>
-      ${highLabel}${range}${lowLabel}
+      ${highLabel}${range}${lowLabel}${rain}
     </div>`;
   }
   let request = 0;
@@ -2609,6 +2676,7 @@ function mount(root, host) {
     event.summary, event.description ?? '', event.location ?? '',
   ]);
   let retryTimer;
+  let midnightTimer;
   const endpoint = value => value.dateTime ? new Date(value.dateTime) : time.midnight(new Date(value.date));
 
   function scheduleCalendarRefresh() {
@@ -2676,6 +2744,11 @@ function mount(root, host) {
         }
       }
       today = newToday;
+    }
+    window.clearTimeout(midnightTimer);
+    if (host.isConnected) {
+      const nextMidnight = +time.midnight(addDays(today, 1));
+      midnightTimer = window.setTimeout(loadCalendar, Math.max(1, nextMidnight - Date.now()));
     }
     const nextWeekStart = browsedWeek ?? currentWeek();
     if (+weekStart !== +nextWeekStart) {
@@ -3184,7 +3257,7 @@ function mount(root, host) {
     if (namesChanged) layoutLegend();
     const current = weatherEntity()?.attributes.temperature;
     const unit = temperatureUnit();
-    if (lastUnit !== unit && forecasts.size) {
+    if ((lastUnit !== unit || lastRainUnits !== rainUnits().join()) && forecasts.size) {
       redrawCalendar(false);
     } else if (lastTemperature !== current) {
       for (const marker of root.querySelectorAll('.current[data-high]')) {
@@ -3195,6 +3268,7 @@ function mount(root, host) {
     }
     lastTemperature = current;
     lastUnit = unit;
+    lastRainUnits = rainUnits().join();
     for (const {id, appearance, button, label} of previewLabels) {
       const name = actionName(appearance, hass.states[id], id);
       label.textContent = name;
@@ -3670,7 +3744,7 @@ function mount(root, host) {
       if (title.textContent !== label) title.textContent = label;
       weekDays.innerHTML = weekDates.map((date, index) => {
         const forecast = forecasts.get(dateKey(date));
-        return `<article class="day${forecast ? ' has-weather' : ''}">
+        return `<article class="day${forecast ? ' has-weather' : ''}"${+date === +today ? ' aria-current="date"' : ''}>
         <button type="button" class="day-heading" data-week-day="${index}" aria-haspopup="dialog" aria-label="View events for ${weekdays[index]} ${date.getUTCDate()}">${weekdays[index]} ${date.getUTCDate()}</button>
         ${forecast ? forecastMarkup(date, index, forecast) : ''}
         <div class="events">${eventCards(eventsOn(date))}</div>
@@ -3735,7 +3809,7 @@ function mount(root, host) {
       document.getElementById('forecast-summary').textContent = [
         typeof forecast.condition === 'string' && forecast.condition.replace(/[-_]/g, ' '), high && `High ${high}`,
         low && `Low ${low}`, current && `Current ${current}`,
-        Number.isFinite(forecast.precipitation_probability) && `Rain chance ${forecast.precipitation_probability}%`
+        precipitation(forecast).label
       ].filter(Boolean).join(' · ') || 'Forecast unavailable';
       document.getElementById('forecast-details').showModal();
       return;
@@ -3827,6 +3901,7 @@ function mount(root, host) {
     if (recipeDialog.open) recipeDialog.close();
     resumeIdle();
     window.clearTimeout(retryTimer);
+    window.clearTimeout(midnightTimer);
     stopWeather();
     stopBriefingSubscription();
     assistant.stop();

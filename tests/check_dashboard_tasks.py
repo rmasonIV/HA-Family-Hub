@@ -29,6 +29,7 @@ async def check_dashboard_tasks():
     saved = AsyncMock()
     events = []
     hass = SimpleNamespace(
+        config_entries=SimpleNamespace(async_entries=lambda _: []),
         auth=SimpleNamespace(async_get_user=AsyncMock(return_value=SimpleNamespace(
             is_admin=False, is_active=True, system_generated=False,
         ))),

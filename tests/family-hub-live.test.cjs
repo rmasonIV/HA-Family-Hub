@@ -811,7 +811,7 @@ test('thermostat supports range mode, read-only modes, missing features, and ser
     if (requests.length === 1) throw new Error('Service unavailable');
   });
   for (const mode of ['off','auto','unavailable','unknown']) {
-    publish(mode);
+    publish(mode, {temperature:null});
     assert.equal(buttons(0)[1].disabled, true, mode);
   }
   assert.match(tile.textContent, /Unavailable/);
@@ -1396,4 +1396,122 @@ test('revoking dictation before capture leaves typed event creation usable', asy
   assert.equal(tracks.length, 0);
   assert.equal(commands.length, 0);
   assert.equal(find('#assistant-propose').disabled, false);
+});
+
+test('external HVAC transitions use only the live supported target and preserve range separation', async t => {
+  const calls = [];
+  const {buttons, publish, tile} = setupThermostat(t, async (_, service, data) => {
+    assert.equal(service, 'set_temperature');
+    calls.push(JSON.parse(JSON.stringify(data)));
+  });
+  for (const state of ['cool','heat','auto']) {
+    publish(state, {hvac_modes:undefined, supported_features:1});
+    for (const button of buttons(0)) {
+      button.click();
+      await tick();
+    }
+  }
+  assert.deepEqual(calls, [19.5,20.5,19.5,20.5,19.5,20.5].map(temperature => ({entity_id:thermostatId,temperature})));
+  const range = {target_temp_low:19,target_temp_high:20,min_temp_diff:1};
+  publish('auto',range);
+  assert.match(tile.textContent,/No adjustable target/);
+  assert.ok(buttons(0)[0].disabled);
+  publish('auto',{...range,temperature:null});
+  assert.ok(buttons(1)[1].disabled && buttons(2)[0].disabled);
+  buttons(2)[1].click();
+  await tick();
+  assert.deepEqual(calls.at(-1),{entity_id:thermostatId,target_temp_low:19,target_temp_high:20.5});
+});
+
+test('Reset All Chores confirms only approved manual chores without pending claims', async t => {
+  const chores = [
+    {id:'a',title:'A',claims:[],can_reset:true,occurrence:2},
+    {id:'b',title:'B',claims:[{status:'pending',id:'b1',at:'2026-11-21'}],can_reset:true,occurrence:1}
+  ];
+  const requests = [];
+  const {window,find} = setup(t,{profiles:true},{
+    user:{id:'admin',is_admin:true},
+    async callWS(message) {
+      if (message.type.endsWith('users')) return {users:[]};
+      if (message.op) {
+        requests.push([message.op,JSON.parse(JSON.stringify(message.data))]);
+        chores[0].can_reset = false;
+      }
+      return structuredClone({profiles:[],chores,history:{},catalog:[],requests:[],parent:true});
+    }
+  });
+  window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  await tick();
+  find('[data-action=settings]').click();
+  await tick();
+  const reset = () => find('[data-action=reopen-all]');
+  let prompt;
+  window.confirm = message => { prompt = message; return false; };
+  reset().click();
+  await tick();
+  assert.match(prompt,/Reset 1 approved manual chore.*pending approvals: 1/);
+  assert.equal(requests.length,0);
+  window.confirm = () => true;
+  reset().click();
+  await tick();
+  assert.deepEqual(requests,[['reopen_all',{occurrences:[{item_id:'a',occurrence:2}]}]]);
+  assert.equal(reset(),null);
+  assert.ok(find('[data-action=reopen]'));
+});
+
+test('Week highlights the HA date at midnight and leaves browsed weeks unmarked', async t => {
+  const {window,card,find} = setup(t,{default_view:'week'});
+  await tick();
+  const current = () => find('#week-days [aria-current=date] .day-heading');
+  assert.equal(current().textContent,'Fri 20');
+  let midnight;
+  const original = window.setTimeout.bind(window);
+  window.setTimeout = (fn,ms) => {
+    if (ms === 4 * 3600000) midnight = fn;
+    else return original(fn,ms);
+  };
+  await card.view.loadCalendar();
+  window.Date.now = () => Date.parse('2026-11-21T06:00:00Z');
+  await midnight();
+  assert.equal(current().textContent,'Sat 21');
+  find('#next-week').click();
+  assert.equal(current(),null);
+  find('#previous-week').click();
+  assert.equal(current().textContent,'Sat 21');
+  find('#previous-week').click();
+  assert.equal(current(),null);
+});
+
+test('precipitation converts HA units, preserves temperature bars and distinguishes missing and dry forecasts', async t => {
+  const {card,hass,find,callbacks,window} = setup(t,{weather_entity:'weather.home',default_view:'week'});
+  await tick();
+  const setUnits = (source,target) => {
+    card.hass = {...hass,config:{...hass.config,unit_system:{temperature:'°F',accumulated_precipitation:target}},
+      states:{...hass.states,'weather.home':{attributes:{precipitation_unit:source}}}};
+  };
+  setUnits('mm','in');
+  const show = data => callbacks[0]({forecast:[{datetime:'2026-11-20',temperature:70,templow:50,...data}]});
+  show({precipitation_probability:75,precipitation:12.7});
+  assert.equal(find('.day .precip').getAttribute('aria-label'),'Precipitation chance 75% · Accumulation 0.5 in');
+  assert.ok(find('.day .range'));
+  find('#month-view').click();
+  find('[data-day="20"]').click();
+  assert.match(find('#day-weather .precip').textContent,/0.5 in/);
+  setUnits('in','mm');
+  show({precipitation:1});
+  assert.equal(find('#day-weather .precip').textContent,'25.4 mm');
+  find('#week-view').click();
+  show({precipitation:0,precipitation_probability:30});
+  assert.match(find('.day .precip').textContent,/0 mm/);
+  show({precipitation_probability:30});
+  assert.equal(find('.day .precip').textContent,'30%');
+  window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  show({precipitation:0,precipitation_probability:0});
+  assert.equal(find('.day .precip'),null);
+  find('.weather-button').click();
+  assert.match(find('#forecast-summary').textContent,/Accumulation 0 mm/);
+  show({precipitation:null,precipitation_probability:120});
+  assert.equal(find('.day .precip'),null);
+  find('.weather-button').click();
+  assert.doesNotMatch(find('#forecast-summary').textContent,/Accumulation|chance/);
 });

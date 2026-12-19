@@ -30,6 +30,7 @@ EVENT_CHECKLISTS_STORAGE_VERSION = 1
 EVENT_CHECKLIST_PASSED_GRACE_HOURS = 12
 
 CONF_CALENDARS = "calendars"
+CONF_CHORE_NOTIFY = "chore_approval_targets"
 CONF_DEFAULT_NOTIFY = "default_notify_target"
 CONF_POLL_MINUTES = "poll_minutes"
 CONF_OVERRIDES_TEXT = "calendar_notify_overrides"

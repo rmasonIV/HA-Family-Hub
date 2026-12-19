@@ -84,7 +84,11 @@ In Week, use **‹** and **›** to move one week at a time. **This week** jumps
 
 In Month, today's date has its own marker and the selected date has a tinted cell. Forecast icons appear only for dates with data. Week, Month, and the detail pane use bundled static color icons from [Meteocons](https://github.com/basmilius/meteocons). Select a date to see its events and a full-width forecast panel with the condition, low, high, and temperature gradient. Close the pane with × or by selecting the same date again. The bar uses yellow for spans of at least 18°F or 10°C, and today's marker shows the current temperature when available. Week forecast icons open additional forecast details. Dates use Home Assistant's configured time zone, and temperature values and units come from Home Assistant.
 
-Calendar events refresh every five minutes while the card is open. The refresh updates today's highlight and advances an open pane that was showing today. A pane showing a different date stays on that date. Home Assistant sends daily forecast updates through its weather subscription, and entity updates move the current-temperature marker.
+Week outlines today in the theme's primary color. When precipitation is forecast, the small blue bar shows probability. The depth below it uses Home Assistant's accumulated precipitation unit (inches or millimeters). A provider can supply either value independently. Tap the forecast icon to check reported zero values on dry days.
+
+![Week with today highlighted and precipitation on two days](../images/live/calendar-weather/week.png)
+
+Calendar events refresh every five minutes while the card is open. A separate refresh at Home Assistant midnight updates today's highlight and advances an open pane that was showing today. A pane showing a different date stays on that date. Home Assistant sends daily forecast updates through its weather subscription, and entity updates move the current-temperature marker.
 
 
 ## Household Quick Widgets
@@ -494,3 +498,11 @@ Select **Save** and reopen the gear to verify. Before any explicit Live override
 Everyone using the kitchen screen shares Onlooker's calendar and microphone grants. If a dedicated kitchen calendar exists, enabling only that calendar lets everyone add household events there while keeping other calendars outside the kiosk's creation scope.
 
 Keep the kitchen touchscreen signed in as its local-only, non-admin account. In **Parent settings**, use that account as the shared display login if it is not already selected. Enabled child profiles can then submit chores and request rewards there. Pet profiles can also appear on the display. An optional HA account link gives someone with their own login access to their matching profile. Children using the shared display do not need individual logins. Keep the existing profiles and balances. A parent profile can organize personal tasks; reviewing claims and approving rewards requires a signed-in HA administrator on the parent's own device.
+
+### Chore approval notifications
+
+In Home Assistant, open **Settings → Devices & services → Family Hub → Configure → Notifications → Chore approvals**.
+Select each parent’s registered `notify.mobile_app_…` service once. Leave the list empty to disable pushes.
+The test notification tool only tests delivery. It does not save a recipient.
+A new pending claim sends a generic message without child or chore names. Review it in Parent Settings.
+Calendar recipients and automatic approvals do not trigger these messages.
