@@ -813,3 +813,52 @@ test('the enabled recipe link opens the configured Mealie URL in a separate tab'
   assert.equal(await separate.evaluate(() => document.referrer),'');
   assert.equal(page.url(),demo.href);
 });
+
+test('Month layouts size whole weeks and keep event counts through panel changes and resize', async t => {
+  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route(/^https?:/, route => route.abort());
+  const grid = page.locator('#month-grid');
+  const heights = () => grid.locator('.month-day').evaluateAll(days =>
+    days.map(day => Math.round(day.getBoundingClientRect().height)));
+  for (const layout of ['adaptive','compact']) {
+    await page.goto(url.href+'&legend&month_view_layout='+layout);
+    await grid.locator('.event').first().waitFor({state:'attached'});
+    for (const [width,height] of [[1920,1080],[1366,768],[768,1024],[390,844],[320,568]]) {
+      await page.setViewportSize({width,height});
+      const before = await heights();
+      if (layout === 'compact') {
+        assert.equal(new Set(before).size, 1);
+        assert.ok(before[0] < 64);
+      } else {
+        assert.ok(before[0] < before[13] && before[13] < before[6]);
+        assert.equal(before[5],before[0]);
+        assert.equal(before[12],before[6]);
+        assert.equal(before[29],before[13]);
+      }
+      await grid.locator('[data-day="5"]').click();
+      assert.deepEqual(await heights(),before);
+      await grid.evaluate(node => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      const counts = await grid.locator('.month-events').evaluateAll(groups => groups.map(group => {
+        const more = group.querySelector('small');
+        const hidden = group.querySelectorAll('.event[hidden]').length;
+        return [hidden,more.hidden ? 0 : Number(more.textContent.split(' ')[0]),group.scrollHeight-group.clientHeight];
+      }));
+      assert.ok(counts.length);
+      assert.equal(await grid.locator('.month-events:has(.event:only-of-type[hidden])').count(),0);
+      if (layout === 'compact' && width === 1366) {
+        assert.ok(await grid.locator('[data-day="10"] .event:visible').count() >= 1);
+        assert.ok(counts.some(([hidden]) => hidden > 0));
+      }
+      for (const [hidden,count,extra] of counts) {
+        assert.equal(count,hidden);
+        assert.ok(extra <= 1, JSON.stringify({width,layout,extra}));
+      }
+      assert.ok(await grid.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+      if (process.env.MONTH_CAPTURE) await page.locator('.calendar').screenshot({path:process.env.MONTH_CAPTURE+'/'+layout+width+'.png'});
+      await page.locator('#close-day').click();
+      assert.deepEqual(await heights(),before);
+    }
+  }
+});

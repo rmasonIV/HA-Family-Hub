@@ -139,7 +139,8 @@ function normalizeMealie(value, calendars, warnings) {
 
 const APPEARANCE_OPTIONS = {
   frame:{off:'Off',retro_tv:'Retro TV'},
-  seasonal_accent:{off:'Off',christmas_retro:'Retro Christmas'}
+  seasonal_accent:{off:'Off',christmas_retro:'Retro Christmas'},
+  month_view_layout:{standard:'Standard',compact:'Compact',adaptive:'Adaptive'}
 };
 
 function normalizeAppearance(value, warnings) {
@@ -150,7 +151,7 @@ function normalizeAppearance(value, warnings) {
     const choice = settings[key] === false ? 'off' : settings[key];
     if (typeof choice === 'string' && Object.hasOwn(options, choice)) return [key, choice];
     if (choice != null) warnings.push('appearance.'+key+' must be '+Object.keys(options).join(' or ')+'.');
-    return [key, 'off'];
+    return [key, key === 'month_view_layout' ? 'standard' : 'off'];
   }));
 }
 
@@ -687,6 +688,22 @@ dialog::backdrop{background:#22304770}
   .month-day,.month-content:not(.has-details) .month-day{min-height:calc(52px + var(--current-week-extra,0px));padding:4px}
   .month-day .event{font-size:0;min-height:4px;padding:0}
   .month-day small{font-size:.65rem}
+}
+#month-grid[data-layout="compact"]{grid-template-rows:auto;grid-auto-rows:clamp(60px,6dvh,62px)}
+#month-grid[data-layout="adaptive"]{height:clamp(calc(var(--weeks) * 84px),56dvh,calc(var(--weeks) * 128px))}
+#month-grid[data-layout] .month-day{min-height:0;grid-template-rows:auto minmax(0,1fr);padding:4px}
+#month-grid[data-layout="compact"] .month-day{padding-block:2px;gap:2px}
+#month-grid[data-layout="compact"] .forecast-icon{inline-size:18px;block-size:18px}
+.month-events{display:grid;align-content:start;gap:2px;overflow:hidden}
+.month-events .event{box-sizing:border-box;height:1rem;line-height:1rem;padding:0 3px}
+.month-events small{height:.875rem;line-height:.875rem;white-space:nowrap}
+.month-events [hidden]{display:none}
+@container (max-width:760px){
+  #month-grid[data-layout="compact"]{grid-auto-rows:48px}
+  #month-grid[data-layout] .month-day{padding:2px}
+  #month-grid[data-layout] .month-day-top .forecast-icon{inline-size:min(45%,18px);block-size:auto}
+  .month-events .event{height:4px;padding:0}
+  .month-events small{font-size:min(.65rem,2.5cqi)}
 }
 .event{display:block;background:#dceafb;border-radius:6px;padding:7px;margin:6px 0;font-size:.85rem}
 .event.alt{background:#e8f4dc}.event.third{background:#fae8dd}
@@ -2349,6 +2366,30 @@ function mount(root, host) {
   let lastUnit;
   let lastRainUnits;
 
+  // Only the fixed space below the date is observed. Hiding chips cannot resize it.
+  const monthObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
+    for (const {target, contentRect} of entries) {
+      if (!contentRect.height) continue;
+      const more = target.lastElementChild;
+      const count = target.childElementCount - 1;
+      const gap = parseFloat(getComputedStyle(target).rowGap);
+      const step = parseFloat(getComputedStyle(target.firstElementChild).height) + gap;
+      const visible = count * step <= contentRect.height + gap ? count :
+        Math.max(0, Math.floor((contentRect.height - parseFloat(getComputedStyle(more).height)) / step));
+      for (let i = 0; i < count; i++) target.children[i].hidden = i >= visible;
+      more.hidden = visible === count;
+      more.textContent = '+' + (count - visible) + ' more';
+    }
+  }) : null;
+
+  function monthEvents(events, sized) {
+    if (sized && monthObserver && events.length) {
+      return `<span class="month-events">${eventCards(events, 'span')}<small hidden></small></span>`;
+    }
+    return eventCards(events.slice(0, 3), 'span') +
+      (events.length > 3 ? `<small>+${events.length - 3} more</small>` : '');
+  }
+
   function redrawCalendar(refreshEvents = true) {
     const active = root.activeElement?.dataset;
     renderCalendar(refreshEvents);
@@ -3764,6 +3805,21 @@ function mount(root, host) {
     const dayCount = monthDate(month, 1, 0).getUTCDate();
     const activeWeek = currentWeek();
     const followingWeek = addDays(activeWeek, 7);
+    const layout = host.config.appearance.month_view_layout;
+    const adaptive = layout === 'adaptive' && +month === +monthDate(today);
+    const sized = adaptive || layout === 'compact';
+    monthObserver?.disconnect();
+    if (sized) monthGrid.dataset.layout = layout;
+    else delete monthGrid.dataset.layout;
+    monthGrid.style.gridTemplateRows = '';
+    if (adaptive) {
+      const weeks = Math.ceil((offset + dayCount) / 7);
+      const current = Math.floor((offset + today.getUTCDate() - 1) / 7);
+      const tracks = Array.from({length:weeks}, (_, index) => index < current
+        ? 'minmax(56px,0.6fr)' : index === current ? 'minmax(96px,1.6fr)' : 'minmax(72px,1fr)');
+      monthGrid.style.setProperty('--weeks', weeks);
+      monthGrid.style.gridTemplateRows = 'auto ' + tracks.join(' ');
+    }
     document.getElementById('month-title').textContent = dateLabel(month, {month:'long', year:'numeric'});
     monthGrid.innerHTML = weekdays.map(day => `<div class="weekday">${day}</div>`).join('') +
       '<span aria-hidden="true"></span>'.repeat(offset) +
@@ -3776,10 +3832,10 @@ function mount(root, host) {
         return `<button type="button" class="month-day${inCurrentWeek ? ' is-current-week' : ''}" data-day="${day}" aria-controls="day-details"
           aria-expanded="${day === selectedDay}"${+date === +today ? ' aria-current="date"' : ''}>
           <span class="month-day-top"><span class="month-date">${day}</span>${forecast ? weatherIcon(forecast) : ''}</span>
-          ${eventCards(events.slice(0, 3), 'span')}
-          ${events.length > 3 ? `<small>+${events.length - 3} more</small>` : ''}
+          ${monthEvents(events, sized)}
         </button>`;
       }).join('');
+    if (sized) monthGrid.querySelectorAll('.month-events').forEach(node => monthObserver.observe(node));
     dayDetails.hidden = selectedDay === null;
     document.getElementById('month-content').classList.toggle('has-details', selectedDay !== null);
     const weather = document.getElementById('day-weather');
@@ -3886,6 +3942,7 @@ function mount(root, host) {
   }
   return {loadCalendar, updateEntities, updateWidgets, startWeather, stop() {
     legendObserver?.disconnect();
+    monthObserver?.disconnect();
     if (otherDialog.open) otherDialog.close();
     request++;
     mealieSetup = undefined;
@@ -4216,7 +4273,7 @@ class FamilyHubLiveEditor extends HTMLElement {
     const appearanceHeading = document.createElement('legend');
     appearanceHeading.textContent = 'Calendar appearance';
     appearance.append(appearanceHeading);
-    for (const [key, title] of [['frame','Frame'], ['seasonal_accent','Seasonal accent']]) {
+    for (const [key, title] of [['frame','Frame'], ['seasonal_accent','Seasonal accent'], ['month_view_layout','Month View Layout']]) {
       const row = document.createElement('p');
       const label = document.createElement('label');
       const picker = document.createElement('select');

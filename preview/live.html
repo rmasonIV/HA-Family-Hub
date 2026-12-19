@@ -136,7 +136,7 @@
   if (briefingPreview) calendars['calendar.family'].push(event(3,17,'Dentist appointment','Oak Dental'));
   const config = {
     daily_briefing:briefingPreview,
-    appearance:{frame:params.get('frame'), seasonal_accent:params.get('seasonal_accent')},
+    appearance:{month_view_layout:params.get('month_view_layout'), frame:params.get('frame'), seasonal_accent:params.get('seasonal_accent')},
     type:'custom:family-hub-live',ribbon_default:capture ? 'collapsed' : 'expanded',default_view:kitchenPreview ? 'kitchen' : capture ? 'month' : 'month_details',week_start:'sunday',weather_entity:'weather.home',
     mealie:mealiePreview ? undefined : {calendar:'calendar.mealie_dinner',config_entry_id:'demo-entry',url:'https://mealie.example.test',group:'family'},
     recipe_browser:mealiePreview,
