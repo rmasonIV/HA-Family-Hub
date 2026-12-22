@@ -52,6 +52,7 @@ class BriefingLocaleTests(IsolatedAsyncioTestCase):
         ):
             result = await briefing.async_generate(now.date())
             self.assertEqual(result["day"], "2026-11-22")
+            self.assertEqual(result["calendars"], ["calendar.family"])
             self.assertEqual(result["generated_at"], "2026-11-22T08:00:00-06:00")
             self.assertEqual(save.await_args.args[0]["briefing"], result)
             instructions = services.await_args.args[2]["instructions"]
@@ -72,6 +73,12 @@ class BriefingLocaleTests(IsolatedAsyncioTestCase):
             instructions = services.await_args.args[2]["instructions"]
             self.assertIn("dimanche 22 novembre 2026", instructions)
             self.assertIn("15:30", instructions)
+
+            events.clear()
+            empty = await briefing.async_generate(now.date())
+            self.assertEqual(empty["calendars"], ["calendar.family"])
+            self.assertIn("dimanche 22 novembre 2026", empty["text"])
+            self.assertNotIn("2026-11-22", empty["text"])
 
     async def test_future_schedule_keeps_distinct_redacted_events_and_rejects_false_empty(self):
         folder = TemporaryDirectory()

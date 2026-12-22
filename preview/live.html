@@ -298,6 +298,7 @@
         'input_boolean.family_hub_briefing_enabled':state('Briefing enabled','on'),
         'sensor.family_hub_daily_briefing':state('Daily briefing','2026-06-10',{
           briefing:{text:'Team practice and the dentist appointment overlap at 5 PM. Dinner is lemon chickpea bowls at 6 PM.',
+            calendars:['calendar.family','calendar.school','calendar.mealie_dinner','calendar.community'],
             generated_at:'2026-06-10T10:00:00Z'}
         }),
         'script.family_hub_generate_briefing':state('Generate briefing','off')

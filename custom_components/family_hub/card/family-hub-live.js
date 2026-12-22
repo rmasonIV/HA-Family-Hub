@@ -243,6 +243,10 @@ function normalizeConfig(input, warnings = []) {
     kitchen_mealie_link:config.kitchen_mealie_link !== false,
     kitchen_school_lunch:config.kitchen === true && config.kitchen_school_lunch === true,
     default_view:option('default_view', ['month','week','month_details', ...(config.kitchen === true ? ['kitchen'] : [])]),
+    date_format:option('date_format', ['auto','MM/DD/YYYY','DD/MM/YYYY','YYYY-MM-DD']),
+    time_format:[12,24].includes(config.time_format) ? String(config.time_format) : option('time_format', ['auto','12','24']),
+    week_height:option('week_height', ['auto','compact','balanced','spacious']),
+    week_event_time:option('week_event_time', ['range','start','hidden']),
     week_start:option('week_start', ['monday','sunday']),
     ribbon_default:option('ribbon_default', ['expanded','collapsed']),
     profiles_ribbon_default:option('profiles_ribbon_default', ['expanded','collapsed']),
@@ -306,10 +310,32 @@ const escapeText = value => String(value ?? '').replace(/[&<>"']/g, character =>
 const addDays = (date, count) => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + count));
 const monthDate = (date, offset = 0, day = 1) => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth()+offset, day));
 const dateKey = date => date.toISOString().slice(0, 10);
-const dateLabel = (date, options) => date.toLocaleDateString(undefined, {...options, timeZone:'UTC'});
-function briefingTimestamp(instant, hass, timeZone) {
-  const options = {dateStyle:'short', timeStyle:'short', timeZone};
-  const timeFormat = hass?.locale?.time_format;
+// Date-only calendar keys are UTC wall dates. Real instants use the HA zone.
+function displayDate(host, date, options, timeZone = 'UTC') {
+  const pattern = host.config.date_format;
+  if (pattern === 'auto' || !options.day) {
+    return regionalFormatter(host, {...options,timeZone}).format(date);
+  }
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,year:'numeric',month:'2-digit',day:'2-digit'
+  }).formatToParts(date);
+  const fields = Object.fromEntries(parts.map(({type,value}) => [type,value]));
+  const value = pattern.replace('YYYY',fields.year).replace('MM',fields.month).replace('DD',fields.day);
+  if (!options.weekday) return value;
+  return regionalFormatter(host,{weekday:options.weekday,timeZone}).format(date) + ' ' + value;
+}
+
+function displayTimestamp(host, instant, timeZone, dateStyle = 'short') {
+  if (host.config.date_format === 'auto') {
+    return regionalFormatter(host, {dateStyle,timeStyle:'short',timeZone}).format(instant);
+  }
+  const clock = regionalFormatter(host, {hour:'numeric',minute:'2-digit',timeZone});
+  return displayDate(host,instant,{day:'numeric'},timeZone) + ', ' + clock.format(instant);
+}
+
+function regionalFormatter(host, options) {
+  const hass = host.hass;
+  const timeFormat = host.config.time_format === 'auto' ? hass?.locale?.time_format : host.config.time_format;
   if (timeFormat === '12' || timeFormat === '24') options.hourCycle = timeFormat === '12' ? 'h12' : 'h23';
   if (timeFormat === 'system') {
     options.hourCycle = new Intl.DateTimeFormat(undefined, {hour:'numeric'}).resolvedOptions().hourCycle;
@@ -322,15 +348,15 @@ function briefingTimestamp(instant, hass, timeZone) {
       const regional = !locale.region && /^[a-z]{2}$/i.test(country ?? '')
         ? new Intl.Locale(locale, {region:country}) : locale;
       const supported = Intl.DateTimeFormat.supportedLocalesOf([regional.toString(), locale.toString()]);
-      if (supported.length) return new Intl.DateTimeFormat(supported, options).format(instant);
+      if (supported.length) return new Intl.DateTimeFormat(supported, options);
     } catch {
       // Try the next language if a saved locale is invalid.
     }
   }
-  return new Intl.DateTimeFormat(undefined, options).format(instant);
+  return new Intl.DateTimeFormat(undefined, options);
 }
 
-function calendarTime(zone) {
+function calendarTime(zone, host) {
   let parts;
   try {
     parts = new Intl.DateTimeFormat('en-CA', {
@@ -338,7 +364,7 @@ function calendarTime(zone) {
       hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'
     });
   } catch {
-    return calendarTime(undefined);
+    return calendarTime(undefined, host);
   }
   const timeZone = parts.resolvedOptions().timeZone;
   const wallTime = instant => {
@@ -358,11 +384,33 @@ function calendarTime(zone) {
     midnights.set(wall, instant);
     return instant;
   };
-  const time = new Intl.DateTimeFormat(undefined, {timeZone,hour:'numeric',minute:'2-digit'});
-  const datetime = new Intl.DateTimeFormat(undefined, {timeZone,month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
-  return {timeZone,dayAt,midnight,wallTime,when(start,end,date,allDay) {
+  const time = regionalFormatter(host, {timeZone,hour:'numeric',minute:'2-digit'});
+  const datetime = regionalFormatter(host, {timeZone,month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+  return {timeZone,dayAt,midnight,wallTime,weekLabel({start,end,allDay},date,mode) {
+    if (mode === 'hidden') return '';
+    if (allDay) return '<span class="week-time">All day</span>';
+    const before = +dayAt(start) < +date;
+    const after = +dayAt(end) > +date;
+    const short = before ? 'Continues' : time.format(start) + (after ? ' →' : '');
+    let full = short;
+    if (mode === 'range' && end > start) {
+      if (before && !after) full = 'Until ' + time.format(end);
+      else if (!before && !after) {
+        // Repeated wall-clock times during a fall-back can collapse to one label.
+        full = wallTime(end) <= wallTime(start) || !time.formatRange
+          ? time.format(start) + ' – ' + time.format(end) : time.formatRange(start,end);
+      }
+    }
+    if (full === short) return '<span class="week-time">'+escapeText(short)+'</span>';
+    return '<span class="week-time"><span class="week-range">'+escapeText(full)+
+      '</span><span class="week-start">'+escapeText(short)+'</span></span>';
+  },when(start,end,date,allDay) {
     if (allDay) return 'All day';
-    const format = +dayAt(start) === +date && +dayAt(end) === +date ? time : datetime;
+    const sameDay = +dayAt(start) === +date && +dayAt(end) === +date;
+    if (!sameDay && host.config.date_format !== 'auto') {
+      return displayTimestamp(host,start,timeZone) + ' – ' + displayTimestamp(host,end,timeZone);
+    }
+    const format = sameDay ? time : datetime;
     return format.format(start)+' – '+format.format(end);
   }};
 }
@@ -375,7 +423,13 @@ const daySummaryMarkup = `
     </div>
     <small class="briefing-scope" hidden></small>
     <p class="briefing-text" role="status"></p>
-    <time class="briefing-time" hidden></time>
+    <div class="briefing-footer">
+      <time class="briefing-time" hidden></time>
+      <details class="briefing-sources" hidden>
+        <summary aria-label="Briefing calendars"></summary>
+        <ul></ul>
+      </details>
+    </div>
   </section>
   <section class="overlaps" aria-label="Potential overlaps" hidden>
     <strong>Potential overlaps</strong>
@@ -584,7 +638,18 @@ small,.muted{color:#627083}.notice{padding:10px 14px;background:#e6f3ff;border-r
 .day.has-weather .weather{grid-area:1 / 1 / 3}
 .day.has-weather .events{grid-area:2 / 2 / 3 / -1;margin-inline-start:6px}
 .events{text-align:left}
-.events .event{padding-inline:4px}
+.days.bounded .events{display:flex;flex-direction:column;gap:6px;min-width:0}
+.days.bounded .event{margin:0;flex:none}
+.days.bounded .event[hidden],.week-more[hidden]{display:none}
+.week-more{min-height:44px;min-width:0;padding:2px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;font-weight:600;overflow-wrap:anywhere}
+.week-more:hover,.week-more:focus-visible{background:var(--fh-forecast-surface);text-decoration:underline}
+.events .event{padding-inline:4px;container-type:inline-size}
+.week-time{display:block;font-size:.78rem;line-height:1.3;font-weight:600;margin-bottom:2px}
+.week-start{display:none}
+@container (max-width:9rem){
+  .week-range{display:none}
+  .week-start{display:inline}
+}
 .weather{display:grid;justify-items:center;gap:3px;font-size:.75rem;font-variant-numeric:tabular-nums}
 .forecast-icon{display:block;inline-size:32px;block-size:32px;object-fit:contain}
 .weather-button{display:grid;place-items:center;border:0;background:transparent;padding:0;width:var(--forecast-width);height:44px;font-size:1.25rem}
@@ -635,6 +700,14 @@ small,.muted{color:#627083}.notice{padding:10px 14px;background:#e6f3ff;border-r
 .briefing,.overlaps{padding:8px;margin-bottom:8px;border:1px solid var(--divider-color,#c8d0d9);border-radius:8px}
 .briefing[hidden],.overlaps[hidden]{display:none}
 .briefing-text{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.briefing-footer{display:flex;align-items:center;flex-wrap:wrap;gap:0 8px;overflow-wrap:anywhere}
+.briefing-sources{min-width:0;max-width:100%}
+.briefing-sources[open]{flex-basis:100%}
+.briefing-sources summary{display:flex;align-items:center;flex-wrap:wrap;gap:5px;min-height:44px;min-width:44px;cursor:pointer}
+.briefing-sources summary::after{content:"▾";font-size:.8rem}
+.briefing-sources[open] summary::after{content:"▴"}
+.briefing-sources ul{list-style:none;margin:0;padding:0;font-size:.85rem}
+.briefing-dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--source-color);box-shadow:0 0 0 1px #8886}
 .briefing-time{font-size:.8rem;color:var(--secondary-text-color,#526273)}
 .overlaps ul{margin:4px 0;padding-inline-start:1.25em;overflow-wrap:anywhere}
 .day-event{margin:6px 0;padding:10px}
@@ -1372,16 +1445,15 @@ function mountAssistant(root, host, reloadCalendar) {
       }
       proposal = result;
       const {event} = result;
-      const format = value => new Intl.DateTimeFormat(undefined, {
-        dateStyle:'medium', timeStyle:'short', timeZone:result.timezone,
-      }).format(new Date(value));
+      const format = value => displayTimestamp(host,new Date(value),result.timezone,'medium');
+      const allDayLabel = key => displayDate(host,new Date(key),{year:'numeric',month:'short',day:'numeric'});
       let interval;
       let duration;
       if (event.start_date) {
         const lastDay = new Date(Date.parse(event.end_date) - 86400000).toISOString().slice(0, 10);
         interval = lastDay === event.start_date
-          ? `${event.start_date} · All day`
-          : `${event.start_date} through ${lastDay} · All day`;
+          ? `${allDayLabel(event.start_date)} · All day`
+          : `${allDayLabel(event.start_date)} through ${allDayLabel(lastDay)} · All day`;
       } else {
         interval = `${format(event.start_date_time)} to ${format(event.end_date_time)} (${result.timezone})`;
         const minutes = (Date.parse(event.end_date_time) - Date.parse(event.start_date_time)) / 60000;
@@ -1632,9 +1704,7 @@ function mountProfiles(root, host) {
   const weekdays = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
   const newRequestId = () => Array.from(window.crypto.getRandomValues(new Uint8Array(16)),
     byte => byte.toString(16).padStart(2,'0')).join('');
-  const time = value => new Intl.DateTimeFormat(undefined, {
-    dateStyle:'medium', timeStyle:'short', timeZone:host.hass?.config?.time_zone || undefined
-  }).format(new Date(value));
+  const time = value => displayTimestamp(host,new Date(value),host.hass?.config?.time_zone,'medium');
   const row = (text, action = '') => `<li class="profile-row"><div>${text}</div>${action}</li>`;
   const list = rows => `<ul class="profile-list">${rows.join('')}</ul>`;
   const send = message => host.hass.callWS(message);
@@ -2256,12 +2326,25 @@ function mountProfiles(root, host) {
   return {refresh, stop() { stopped = true; window.clearInterval(timer); }};
 }
 
+// Keep a chronological prefix. Reserve a button only if the full list cannot fit.
+function visibleWeekEvents(heights, available, buttonHeight, gap) {
+  let used = 0, withButton = 0;
+  for (let i = 0; i < heights.length; i++) {
+    used += heights[i] + (i ? gap : 0);
+    if (used > available) return withButton;
+    if (used + gap + buttonHeight <= available) withButton = i + 1;
+  }
+  return heights.length;
+}
+
 function mount(root, host) {
   const document = {getElementById: id => root.getElementById(id)};
   const configStatus = document.getElementById('config-status');
   configStatus.textContent = host.configWarnings.join(' ');
   configStatus.hidden = !host.configWarnings.length;
   const weekDays = document.getElementById('week-days');
+  const weekLimit = {compact:300, balanced:420, spacious:600}[host.config.week_height];
+  weekDays.classList.toggle('bounded', Boolean(weekLimit));
   const monthGrid = document.getElementById('month-grid');
   const dayDetails = document.getElementById('day-details');
   const weekDetails = document.getElementById('week-day-details');
@@ -2293,12 +2376,19 @@ function mount(root, host) {
   let briefingSubscription;
   let briefingState;
   const firstDay = host.config.week_start === 'sunday' ? 0 : 1;
-  const weekdays = [...DAYS.slice(firstDay), ...DAYS.slice(0, firstDay)];
+  const dateLabel = (date, options) => displayDate(host,date,options);
+  const weekdayLabels = () => DAYS.map((_,index) =>
+    dateLabel(new Date(Date.UTC(2023,0,1 + firstDay + index)),{weekday:'short'}));
+  let weekdays = weekdayLabels();
   let zone = host.hass?.config?.time_zone;
-  let time = calendarTime(zone);
+  let time = calendarTime(zone, host);
   let today = time.dayAt(Date.now());
   const currentWeek = () => addDays(today, -weekOffset(today, firstDay));
-  const weekLabel = new Intl.DateTimeFormat(undefined, {month:'short', day:'numeric', year:'numeric', timeZone:'UTC'});
+  const weekFormat = () => regionalFormatter(host,{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
+  let weekLabel = weekFormat();
+  const localeKey = () => JSON.stringify([host.hass?.locale?.language,host.hass?.locale?.time_format,
+    host.hass?.language,host.hass?.config?.language,host.hass?.config?.country]);
+  let lastLocale = localeKey();
   let browsedWeek = null;
   let weekStart = currentWeek();
   let weekDates = weekdays.map((_, index) => addDays(weekStart, index));
@@ -2706,8 +2796,12 @@ function mount(root, host) {
       && event.start < next && event.end > start).sort((a,b) => a.start-b.start);
   }
 
-  function eventsOn(date) {
-    return dayEvents(date).map(event => [event.summary, colors.get(event.calendarId), {past:event.end.getTime() <= Date.now(), time:time.when(event.start, event.end, date, event.allDay),
+  function eventsOn(date, week = false) {
+    const events = dayEvents(date);
+    // Stable partition preserves chronological order and calendar order for ties.
+    if (week) events.sort((a,b) => Number(b.allDay) - Number(a.allDay));
+    return events.map(event => [event.summary, colors.get(event.calendarId), {weekLabel:week ? time.weekLabel(event,date,host.config.week_event_time) : '',
+        past:event.end.getTime() <= Date.now(), time:time.when(event.start, event.end, date, event.allDay),
         location:event.location, description:event.description, calendarId:event.calendarId}]);
   }
 
@@ -2763,13 +2857,32 @@ function mount(root, host) {
     return merged;
   }
 
+  let recoveryTimer, recoveryDelay = 30000;
+  let finishBatch, refreshQueued = false;
+  let lastRanges = new Map();
+  const timedOut = Symbol('calendar timeout');
+
+  function stopBatch() {
+    window.clearTimeout(recoveryTimer);
+    finishBatch?.();
+    finishBatch = undefined;
+    refreshQueued = false;
+  }
+
+  function refreshWhenIdle() {
+    if (finishBatch) refreshQueued = true;
+    else loadCalendar();
+  }
+
   async function loadCalendar() {
     const current = ++request;
+    stopBatch();
     const {hass, config} = host;
     const nextZone = hass?.config?.time_zone;
     if (nextZone !== zone) {
+      lastRanges.clear();
       zone = nextZone;
-      time = calendarTime(zone);
+      time = calendarTime(zone, host);
       calendarEvents = [];
       confirmedEvents.clear();
       scheduleCalendarRefresh();
@@ -2815,9 +2928,21 @@ function mount(root, host) {
     // Fetch each visible range independently to avoid pulling events between distant months.
     const ranges = month < weekEnd && monthEnd > weekStart ? [[start,end]] : [[weekStart,weekEnd],[month,monthEnd]];
     calendarStatus.textContent = 'Loading events…';
+    // HA callApi does not expose cancellation. Bound the entire batch, including
+    // out-of-range dinner requests. Superseded results cannot update this view.
+    const deadline = new Promise(resolve => {
+      const timer = window.setTimeout(() => resolve(timedOut), 20000);
+      finishBatch = () => {
+        window.clearTimeout(timer);
+        resolve(timedOut);
+      };
+    });
     async function loadEvents(id, from, to) {
       const query = new URLSearchParams({start:time.midnight(from).toISOString(), end:time.midnight(to).toISOString()});
-      const events = await hass.callApi('GET', 'calendars/'+encodeURIComponent(id)+'?'+query);
+      const events = await Promise.race([
+        hass.callApi('GET', 'calendars/'+encodeURIComponent(id)+'?'+query), deadline
+      ]);
+      if (events === timedOut) throw timedOut;
       return events.filter(event => event.start && event.end).map(event => {
         const allDay = Boolean(event.start.date);
         // HA's Mealie calendar can give an all-day dinner the same start and end date.
@@ -2843,6 +2968,8 @@ function mount(root, host) {
         )})).catch(() => ({day:dateKey(newToday), meals:null})) : null
     ]);
     if (current !== request) return;
+    const followUp = refreshQueued;
+    stopBatch();
     dinnerOutsideView = outside;
     const dinnerCalendar = mealieSettings?.calendar;
     kitchenCoverage = dinnerCalendar && dinnerRanges.some(([from,to]) => from <= newToday && to >= addDays(newToday,7))
@@ -2851,14 +2978,47 @@ function mount(root, host) {
       const {id,from,to} = requests[index];
       return result.status === 'rejected' && id === dinnerCalendar && from < addDays(newToday,7) && to > newToday;
     });
-    calendarEvents = results.flatMap(result => result.status === 'fulfilled' ? result.value : [])
-      .sort((a,b) => a.start-b.start);
+    const failed = new Set();
+    const nextRanges = new Map();
+    calendarEvents = results.flatMap((result,index) => {
+      const {id,from,to} = requests[index];
+      const key = JSON.stringify([hass.user?.id,id,+from,+to]);
+      if (result.status === 'fulfilled') {
+        nextRanges.set(key,{events:result.value,at:Date.now()});
+        return result.value;
+      }
+      failed.add(id);
+      // Keep only recent, previously displayed data for a bounded timeout.
+      // Explicit failures (including lost permission) always clear the range.
+      const previous = lastRanges.get(key);
+      if (result.reason === timedOut && previous && Date.now() - previous.at < 900000) {
+        nextRanges.set(key,previous);
+        return previous.events;
+      }
+      return [];
+    }).sort((a,b) => a.start-b.start);
+    lastRanges = nextRanges;
+    if (outside?.meals === null) failed.add(dinnerCalendar);
     for (const event of calendarEvents) confirmedEvents.delete(eventKey(event));
     scheduleCalendarRefresh();
-    calendarStatus.textContent = results.some(result => result.status === 'rejected') ? 'Some calendars could not load.' : '';
+    calendarStatus.replaceChildren();
+    if (failed.size) {
+      const names = [...failed].map(id => calendarName(config,hass,id)).join(', ');
+      const retry = window.document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'action-button';
+      retry.textContent = 'Retry now';
+      retry.onclick = loadCalendar;
+      calendarStatus.append('Events may be missing or out of date for ' + names + '. Retrying automatically. ',retry);
+      recoveryTimer = window.setTimeout(loadCalendar,recoveryDelay);
+      recoveryDelay = Math.min(recoveryDelay * 2,120000);
+    } else {
+      recoveryDelay = 30000;
+    }
     redrawCalendar();
     renderKitchenMeals();
     updateHouseholdWidgets();
+    if (followUp && host.isConnected) loadCalendar();
   }
 
   const climateUpdates = [];
@@ -3283,6 +3443,14 @@ function mount(root, host) {
   function updateEntities() {
     const hass = host.hass;
     if (!hass) return;
+    if (lastLocale !== localeKey()) {
+      lastLocale = localeKey();
+      time = calendarTime(zone,host);
+      weekdays = weekdayLabels();
+      weekLabel = weekFormat();
+      redrawCalendar(true);
+      if (kitchenView) renderKitchenMeals();
+    }
     startLunchSubscription();
     updateLunchClock();
     startBriefingSubscription();
@@ -3332,7 +3500,7 @@ function mount(root, host) {
     updateWidgets(hass);
   }
   function eventCards(events, tag = 'div') {
-    return events.map(([title, color, details = {}]) => `<${tag} class="event${details.past ? ' is-past' : ''}" style="--event-color:${color}">${escapeText(title)}</${tag}>`).join('');
+    return events.map(([title, color, details = {}]) => `<${tag} class="event${details.past ? ' is-past' : ''}" style="--event-color:${color}">${details.weekLabel || ''}${escapeText(title)}</${tag}>`).join('');
   }
 
   const recipeCache = new Map();
@@ -3626,33 +3794,49 @@ function mount(root, host) {
       : 'No briefing yet. Generate one for this date.';
     const error = briefingError?.day === day ? briefingError.message : failure && briefingFailure(failure);
     const status = setupStatus || (generating ? 'Generating briefing…' : error || (!text ? empty : ''));
-    let scope = '';
-    if (!setupStatus) {
-      const calendars = briefingState?.calendars;
-      if (managed && Array.isArray(calendars)) {
-        const names = calendars.map(id => hass.states[id]?.attributes.friendly_name || id);
-        scope = `Briefing calendars: ${names.join(', ')}. Manage calendar scope in Family Hub → Configure.`;
-        if (dayEvents(date, null).some(event => !calendars.includes(event.calendarId))) {
-          scope += ' Some events on this date are outside the briefing scope.';
-        }
-      } else {
-        scope = managed ? 'Briefing uses the Family Hub AI Briefing calendars.'
-          : 'Briefing uses the calendar IDs in the Home Assistant briefing package.';
-      }
-    }
-    const filter = !setupStatus && hiddenCalendars.size
-      ? 'Briefing uses the configured calendars, independent of this filter.' : '';
+    // A subscription's current scope is not evidence of an older result's sources.
+    const sources = text && Array.isArray(data?.calendars)
+      ? [...new Set(data.calendars.filter(id => typeof id === 'string' && domainOf(id) === 'calendar'))] : [];
+    const scope = sources.length ? sources : managed ? briefingState.calendars : null;
     const scopeLabel = section.querySelector('.briefing-scope');
-    scopeLabel.textContent = scope;
-    scopeLabel.hidden = !scope;
+    const mismatch = !setupStatus && Array.isArray(scope) &&
+      dayEvents(date,null).some(event => !scope.includes(event.calendarId));
+    scopeLabel.hidden = !mismatch;
+    scopeLabel.textContent = !mismatch ? '' : text && !sources.length
+      ? 'Some events fall outside the current briefing settings. Refresh to verify coverage.'
+      : 'Some events on this date are outside the briefing scope.';
+    const disclosure = section.querySelector('.briefing-sources');
+    const summary = disclosure.querySelector('summary');
+    const names = sources.map(id => calendarName(config,hass,id));
+    const sourceKey = JSON.stringify([sources,names]);
+    if (disclosure.dataset.sources !== sourceKey) {
+      disclosure.dataset.sources = sourceKey;
+      disclosure.open = false;
+      disclosure.hidden = !sources.length;
+      summary.title = names.join(', ');
+      summary.setAttribute('aria-label','Briefing calendars: ' + names.join(', '));
+      const list = disclosure.querySelector('ul');
+      summary.replaceChildren();
+      list.replaceChildren();
+      sources.forEach((id,index) => {
+        const dot = window.document.createElement('span');
+        dot.className = 'briefing-dot';
+        dot.style.setProperty('--source-color',colors.get(id) || '#808080');
+        dot.setAttribute('aria-hidden','true');
+        summary.append(dot);
+        const item = window.document.createElement('li');
+        item.append(dot.cloneNode(), ' ' + names[index]);
+        list.append(item);
+      });
+    }
     const paragraph = section.querySelector('.briefing-text');
-    const message = [text, status, filter].filter(Boolean).join('\n');
+    const message = [text, status].filter(Boolean).join('\n');
     if (paragraph.textContent !== message) paragraph.textContent = message;
     const timestamp = section.querySelector('time');
     timestamp.hidden = !text || !Number.isFinite(Date.parse(data?.generated_at));
     if (!timestamp.hidden) {
       timestamp.dateTime = data.generated_at;
-      timestamp.textContent = 'Generated ' + briefingTimestamp(new Date(data.generated_at), hass, time.timeZone);
+      timestamp.textContent = 'Generated ' + displayTimestamp(host,new Date(data.generated_at),time.timeZone);
     }
   }
 
@@ -3765,6 +3949,67 @@ function mount(root, host) {
     else upcoming.textContent = kitchenCalendarFailed ? 'Upcoming dinners could not be verified.' : 'No dinners planned for the next six days.';
   }
 
+  function fitWeek() {
+    if (!weekLimit || !weekDays.clientWidth) return;
+    const gridTop = weekDays.getBoundingClientRect().top;
+    const above = gridTop - root.querySelector('main').getBoundingClientRect().top;
+    // Wrapped rows share the same budget. Let the page scroll on short displays.
+    const limit = Math.min(weekLimit, Math.max(180, window.innerHeight - above - 16));
+    const lists = [...weekDays.querySelectorAll('.events')].filter(list => list.firstChild);
+    // Batch writes, then reads, then visibility changes to avoid per-event reflows.
+    for (const list of lists) {
+      for (const child of list.children) child.hidden = false;
+    }
+    const plans = lists.map(list => {
+      const day = list.parentElement;
+      const more = list.lastElementChild;
+      const cards = [...list.querySelectorAll('.event')];
+      const style = window.getComputedStyle(day);
+      const bottom = parseFloat(style.paddingBottom) + parseFloat(style.borderBottomWidth);
+      const top = day.getBoundingClientRect().top;
+      const weather = day.querySelector('.weather');
+      const required = weather ? weather.getBoundingClientRect().bottom - top + bottom : 0;
+      const available = Math.max(limit, required) - (list.getBoundingClientRect().top - top) - bottom;
+      const count = visibleWeekEvents(cards.map(card => card.getBoundingClientRect().height),
+        available, more.getBoundingClientRect().height, parseFloat(window.getComputedStyle(list).rowGap));
+      return {cards,more,count};
+    });
+    for (const {cards,more,count} of plans) {
+      const remaining = cards.length - count;
+      cards.slice(count).forEach(card => { card.hidden = true; });
+      if (!remaining && root.activeElement === more) more.closest('.day').querySelector('.day-heading').focus();
+      more.hidden = !remaining;
+      more.textContent = '+' + remaining + ' more';
+      more.setAttribute('aria-label', more.textContent + ' events, view ' + weekdays[more.dataset.weekDay] + ' schedule');
+    }
+  }
+
+  let fitFrame;
+  function scheduleWeekFit() {
+    if (fitFrame != null) return;
+    if (!window.requestAnimationFrame) return fitWeek();
+    fitFrame = window.requestAnimationFrame(() => {
+      fitFrame = undefined;
+      fitWeek();
+    });
+  }
+  let observedWidth;
+  const weekObserver = weekLimit && typeof ResizeObserver === 'function'
+    ? new ResizeObserver(entries => {
+      // Ignore height changes caused by fitting the grid itself.
+      const width = weekDays.clientWidth;
+      if (width !== observedWidth || entries.some(entry => entry.target !== weekDays)) scheduleWeekFit();
+      observedWidth = width;
+    }) : null;
+  if (weekLimit) {
+    weekObserver?.observe(weekDays);
+    for (const element of root.querySelectorAll('.quick-actions,.calendar-header,#calendar-assistant,#week .period-header')) {
+      weekObserver?.observe(element);
+    }
+    window.addEventListener('resize', scheduleWeekFit);
+    window.document.fonts?.addEventListener?.('loadingdone', scheduleWeekFit);
+  }
+
   function renderCalendar(refreshEvents = true) {
     kitchen.hidden = !kitchenView;
     document.getElementById('layout').classList.toggle('kitchen-hide-mealie', kitchenView && !host.config.kitchen_mealie_link);
@@ -3780,17 +4025,22 @@ function mount(root, host) {
     if (kitchenView) return;
     layoutLegend();
     if (!monthView) {
-      const label = weekLabel.formatRange(weekStart, weekDates[weekDates.length-1]);
+      const label = host.config.date_format === 'auto' ? weekLabel.formatRange(weekStart,weekDates[6])
+        : [weekStart,weekDates[6]].map(day => dateLabel(day,{day:'numeric'})).join(' – ');
       const title = document.getElementById('week-title');
       if (title.textContent !== label) title.textContent = label;
       weekDays.innerHTML = weekDates.map((date, index) => {
         const forecast = forecasts.get(dateKey(date));
+        const entries = eventsOn(date,true);
+        const more = weekLimit && entries.length
+          ? `<button type="button" hidden class="week-more" data-week-day="${index}" aria-haspopup="dialog">+${entries.length} more</button>` : '';
         return `<article class="day${forecast ? ' has-weather' : ''}"${+date === +today ? ' aria-current="date"' : ''}>
         <button type="button" class="day-heading" data-week-day="${index}" aria-haspopup="dialog" aria-label="View events for ${weekdays[index]} ${date.getUTCDate()}">${weekdays[index]} ${date.getUTCDate()}</button>
         ${forecast ? forecastMarkup(date, index, forecast) : ''}
-        <div class="events">${eventCards(eventsOn(date))}</div>
+        <div class="events">${eventCards(entries)}${more}</div>
       </article>`;
       }).join('');
+      if (weekLimit) fitWeek();
       if (weekDetails.open && weekDetailDate) {
         renderDetailWeather(document.getElementById('week-day-weather'), weekDetailDate);
         if (refreshEvents) {
@@ -3940,11 +4190,17 @@ function mount(root, host) {
       loadCalendar();
     });
   }
-  return {loadCalendar, updateEntities, updateWidgets, startWeather, stop() {
+  return {loadCalendar, refreshWhenIdle, updateEntities, updateWidgets, startWeather, stop() {
+    weekObserver?.disconnect();
+    window.removeEventListener('resize', scheduleWeekFit);
+    window.document.fonts?.removeEventListener?.('loadingdone', scheduleWeekFit);
+    if (fitFrame != null) window.cancelAnimationFrame(fitFrame);
     legendObserver?.disconnect();
     monthObserver?.disconnect();
     if (otherDialog.open) otherDialog.close();
     request++;
+    stopBatch();
+    lastRanges.clear();
     mealieSetup = undefined;
     mealieSettings = host.config.mealie;
     kitchenCoverage = '';
@@ -4203,6 +4459,10 @@ class FamilyHubLiveEditor extends HTMLElement {
     for (const [key, title, options] of [
       ['default_view','Dashboard opens in',{week:'Week',month:'Month',month_details:'Month with details',
         ...(normalized.kitchen ? {kitchen:'Kitchen'} : {})}],
+      ['date_format','Date format',{auto:'Automatic (Home Assistant)','MM/DD/YYYY':'MM/DD/YYYY','DD/MM/YYYY':'DD/MM/YYYY','YYYY-MM-DD':'YYYY-MM-DD'}],
+      ['time_format','Time format',{auto:'Automatic (Home Assistant)','12':'12-hour','24':'24-hour'}],
+      ['week_height','Week row height',{auto:'Auto (uncapped)',compact:'Compact',balanced:'Balanced',spacious:'Spacious'}],
+      ['week_event_time','Week event time display',{range:'Start and end times',start:'Start time only',hidden:'Hidden (compact)'}],
       ['week_start','First day of week',{monday:'Monday',sunday:'Sunday'}],
       ['ribbon_default','Quick Actions opens',{expanded:'Expanded',collapsed:'Collapsed'}],
       ['profiles_ribbon_default','Profiles opens',{expanded:'Expanded',collapsed:'Collapsed'}]
@@ -4595,15 +4855,53 @@ class FamilyHubLive extends HTMLElement {
     }
   }
 
+  // Resume signals often arrive together after a kiosk wakes. Coalesce the
+  // burst, without postponing refresh indefinitely on frequent state updates.
+  queueCalendarRefresh = () => {
+    if (!this.isConnected || this.resumeTimer != null) return;
+    this.resumeTimer = window.setTimeout(() => {
+      this.resumeTimer = undefined;
+      if (!this.isConnected) return;
+      this.refreshCalendarSettings();
+      this.view?.refreshWhenIdle();
+    }, 500);
+  };
+
+  onCalendarVisibility = () => {
+    if (this.ownerDocument.visibilityState === 'visible') this.queueCalendarRefresh();
+  };
+
+  onCalendarPageShow = event => {
+    if (event.persisted) this.queueCalendarRefresh();
+  };
+
+  watchCalendarConnection(connection) {
+    if (connection === this.calendarConnection) return;
+    this.calendarConnection?.removeEventListener?.('ready',this.queueCalendarRefresh);
+    this.calendarConnection = connection;
+    connection?.addEventListener?.('ready',this.queueCalendarRefresh);
+  }
+
   get hass() { return this._hass; }
   set hass(hass) {
     const first = !this._hass;
+    const previous = this._hass;
     const zoneChanged = this._hass?.config?.time_zone !== hass?.config?.time_zone;
     this._hass = hass;
     this.refreshPermissions?.();
     this.profilesView?.refresh();
     this.view?.updateEntities();
-    if (first && this.isConnected) this.refreshCalendarSettings();
+    if (this.isConnected) {
+      this.watchCalendarConnection(hass?.connection);
+      if (first) this.refreshCalendarSettings();
+      else if (!zoneChanged && (previous.connection !== hass?.connection ||
+        this.config?.calendars.some(id => {
+          const before = previous.states?.[id], after = hass?.states?.[id];
+          return before?.last_updated !== after?.last_updated || before?.state !== after?.state;
+        }))) {
+        this.queueCalendarRefresh();
+      }
+    }
     if (first || zoneChanged) this.view?.loadCalendar();
     else this.view?.startWeather();
   }
@@ -4619,6 +4917,10 @@ class FamilyHubLive extends HTMLElement {
       this.profilesView.refresh();
     }
     this.refreshCalendarSettings();
+    this.watchCalendarConnection(this.hass?.connection);
+    this.ownerDocument.addEventListener('visibilitychange',this.onCalendarVisibility);
+    window.addEventListener('pageshow',this.onCalendarPageShow);
+    window.addEventListener('online',this.queueCalendarRefresh);
     this.refreshTimer = setInterval(() => {
       this.refreshCalendarSettings();
       this.view?.loadCalendar();
@@ -4626,6 +4928,12 @@ class FamilyHubLive extends HTMLElement {
   }
   disconnectedCallback() {
     clearInterval(this.refreshTimer);
+    window.clearTimeout(this.resumeTimer);
+    this.resumeTimer = undefined;
+    this.watchCalendarConnection(undefined);
+    this.ownerDocument.removeEventListener('visibilitychange',this.onCalendarVisibility);
+    window.removeEventListener('pageshow',this.onCalendarPageShow);
+    window.removeEventListener('online',this.queueCalendarRefresh);
     this.calendarSettingsRequest = undefined;
     this.profilesView?.stop();
     this.profilesView = undefined;

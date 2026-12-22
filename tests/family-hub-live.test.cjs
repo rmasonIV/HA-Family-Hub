@@ -151,6 +151,96 @@ test('a pane showing today follows the first day of a new month', async t => {
   assert.match(find('#month-title').textContent, /December/);
 });
 
+test('Week fits whole events and reserves a touch target only for overflow', t => {
+  const {window} = setup(t, {calendars:['calendar.family']});
+  const fit = window.eval('visibleWeekEvents');
+  assert.equal(fit([], 180, 44, 6), 0);
+  assert.equal(fit([100, 94], 200, 44, 6), 2);
+  assert.equal(fit([100, 95], 200, 44, 6), 1);
+  assert.equal(fit([151, 60], 200, 44, 6), 0);
+  assert.equal(fit([150, 60], 200, 44, 6), 1);
+});
+
+test('Compact Week reflows measured events, opens full details and respects filters', async t => {
+  const {window,root,find,callbacks} = setup(t, {
+    calendars:['calendar.family','calendar.school'],week_height:'compact',
+    default_view:'week',weather_entity:'weather.home'
+  }, {async callApi(method,path) {
+    if (path.includes('calendar.school')) return [{summary:'Break',start:{date:'2026-11-19'},end:{date:'2026-11-21'}}];
+    return Array.from({length:5}, (_,i) => ({summary:'Practice '+i,
+      start:{dateTime:'2026-11-21T02:00:00Z'},end:{dateTime:'2026-11-21T03:00:00Z'}}));
+  }});
+  await tick();
+  const grid = find('#week-days');
+  Object.defineProperty(grid,'clientWidth',{value:1100});
+  window.getComputedStyle = () => ({paddingBottom:'8px',borderBottomWidth:'1px',rowGap:'6px'});
+  window.HTMLElement.prototype.getBoundingClientRect = function () {
+    return {top:this.matches('.events') ? 60 : 0, bottom:this.matches('.weather') ? 250 : 0,
+      height:this.matches('.week-more') ? 44 : this.textContent.includes('Practice 0') ? 80 : 50};
+  };
+  const friday = '#week-days .day:nth-child(5) ';
+  const more = () => find(friday+'.week-more');
+  const resize = height => {
+    window.innerHeight = height;
+    window.dispatchEvent(new window.Event('resize'));
+  };
+  resize(800);
+  assert.equal(more().textContent,'+4 more');
+  assert.equal(root.querySelectorAll(friday+'.event[hidden]').length,4);
+  assert.match(find(friday+'.event').textContent,/Break/);
+  assert.ok(find('#week-days .day:nth-child(4) .week-more').hidden);
+  resize(190);
+  assert.equal(more().textContent,'+5 more');
+  callbacks[0]({forecast:[{datetime:'2026-11-21T02:00:00Z',condition:'rainy',temperature:70,templow:55}]});
+  assert.equal(more().textContent,'+4 more');
+  window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  more().click();
+  assert.equal(root.querySelectorAll('#week-day-events .event').length,6);
+  find('#week-day-details').open = false;
+  find('#calendar-legend button').click();
+  assert.equal(more().textContent,'+3 more');
+  assert.doesNotMatch(find(friday+'.events').textContent,/Break/);
+});
+
+test('Week orders all-day before overnight and timed events in every display mode', async t => {
+  const timed = (summary, start, end) => ({summary,
+    start:{dateTime:'2026-11-20T'+start+':00Z'},end:{dateTime:'2026-11-20T'+end+':00Z'}});
+  for (const mode of [undefined,'start','hidden']) {
+    const {root,find} = setup(t, {calendars:['calendar.family','calendar.school'],
+      default_view:'week',week_event_time:mode}, {
+      locale:{language:'en-US',time_format:'12'},
+      async callApi(method,path) {
+        return path.includes('calendar.family')
+          ? [timed('Lunch','17:30','19:00'),timed('Night shift','04:00','08:00')]
+          : [timed('Tie','17:30','18:00'),timed('Midnight','06:00','07:00'),
+             {summary:'Holiday',start:{date:'2026-11-20'},end:{date:'2026-11-21'}}];
+      }
+    });
+    await tick();
+    const cards = [...root.querySelectorAll('#week-days .day:nth-child(5) .event')];
+    assert.deepEqual(cards.map(el => el.lastChild.textContent),['Holiday','Night shift','Midnight','Lunch','Tie']);
+    assert.equal(root.querySelectorAll('#week-days .day:nth-child(6) .event').length,0);
+    if (mode === 'hidden') assert.equal(find('.week-time'),null);
+    else {
+      assert.equal(cards[0].querySelector('.week-time').textContent,'All day');
+      assert.match(cards[1].textContent,mode ? /Continues/ : /Until 2:00\sAM/);
+      assert.match(cards[2].textContent,/12:00/);
+      if (mode) assert.equal(cards[3].querySelector('.week-time').textContent,'11:30 AM');
+      else assert.match(cards[3].querySelector('.week-range').textContent,/11:30\sAM.*1:00\sPM/);
+    }
+    find("#week-day-details").showModal = function () { this.open = true; };
+    find('[data-week-day="4"]').click();
+    assert.match(find('#week-day-events').textContent,/11:30\sAM.*1:00\sPM/);
+  }
+});
+
+test('Week respects a 24-hour HA clock and the configured zone', async t => {
+  const {find} = setup(t, {calendars:['calendar.family'],default_view:'week'},
+    {locale:{language:'en-US',time_format:'24'}});
+  await tick();
+  assert.match(find('#week-days .week-range').textContent,/20:00.*21:00/);
+});
+
 test('legend isolates one calendar across both views and both event detail displays without fetching', async t => {
   const {window, root, find, calls} = setup(t, {
     calendars:['calendar.family','calendar.school'], default_view:'week', calendar_colors:{'calendar.family':'#123456'}
@@ -498,7 +588,7 @@ test('integration settings enable briefings without card YAML or package entitie
       if (request.type === 'family_hub/assistant/status') return {visible:false};
       if (request.type === 'family_hub/mealie_read') return null;
       requests.push(request);
-      return {status:'ok', day:request.day, text:'A sample briefing.', generated_at:'2026-11-21T02:00:00Z'};
+      return {status:'ok', day:request.day, text:'A sample briefing.', calendars:['calendar.family'], generated_at:'2026-11-21T02:00:00Z'};
     }
   });
   await tick();
@@ -506,7 +596,7 @@ test('integration settings enable briefings without card YAML or package entitie
   const button = section.querySelector('button');
   assert.equal(section.hidden, true);
   briefingStatus({mode:'ready', revision:'first', calendars:['calendar.family']});
-  assert.match(section.querySelector('.briefing-scope').textContent, /Briefing calendars: Family/);
+  assert.doesNotMatch(section.textContent, /Briefing calendars:|Manage calendar scope/);
   assert.match(section.querySelector('.briefing-scope').textContent, /outside the briefing scope/);
   assert.equal(section.hidden, false);
   assert.equal(button.disabled, false);
@@ -515,6 +605,7 @@ test('integration settings enable briefings without card YAML or package entitie
   assert.equal(requests[0].type, 'family_hub/briefing/generate');
   assert.equal(requests[0].day, '2026-11-20');
   assert.match(section.textContent, /A sample briefing/);
+  assert.equal(section.querySelector('.briefing-sources summary').title,'Family');
   const timestamp = section.querySelector('time');
   assert.equal(timestamp.dateTime, '2026-11-21T02:00:00Z');
   assert.equal(timestamp.textContent, 'Generated 11/20/26, 8:00 PM');
@@ -534,6 +625,58 @@ test('integration settings enable briefings without card YAML or package entitie
   card.remove();
   await tick();
   assert.equal(unsubscribed, true);
+});
+
+test('Cached briefing dots describe generated sources independently of current scope and filters', async t => {
+  let publish;
+  const {find,root,window} = setup(t, {calendars:['calendar.family','calendar.school'],
+    calendar_colors:{'calendar.family':'#abcdef','calendar.school':'#abcdef'},default_view:'month_details'}, {
+    connection:{async subscribeMessage(callback) { publish = callback; return () => {}; }}
+  });
+  await tick();
+  const briefing = {text:'Saved summary',generated_at:'2026-11-21T02:00:00Z',
+    calendars:['calendar.family','calendar.school','calendar.extra','calendar.family']};
+  const status = {mode:'ready',revision:'one',calendars:['calendar.school'],briefing};
+  publish(status);
+  const panel = find('#day-details .briefing-sources');
+  const dots = () => [...panel.querySelectorAll('summary .briefing-dot')];
+  assert.deepEqual(dots().map(dot => dot.style.getPropertyValue('--source-color')),['#abcdef','#abcdef','#808080']);
+  assert.equal(panel.open,false);
+  assert.equal(panel.querySelector('summary').title,'Family, School, calendar.extra');
+  panel.querySelector('summary').click();
+  assert.ok(panel.open);
+  assert.equal(panel.querySelectorAll('li').length,3);
+  find('#calendar-legend button').click();
+  assert.equal(dots().length,3);
+  assert.ok(find('#day-details .briefing-scope').hidden);
+  window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  find('#week-view').click();
+  find('[data-week-day="4"]').click();
+  assert.equal(root.querySelectorAll('#week-day-details summary .briefing-dot').length,3);
+  publish({...status,briefing:{...briefing,calendars:undefined}});
+  assert.equal(find('#week-day-details .briefing-sources').hidden,true);
+  assert.equal(find('#week-day-details .briefing-text').textContent,'Saved summary');
+});
+
+test('Regional settings format the HA day independently of the browser and preserve ISO transport', async t => {
+  for (const [date_format,time_format,expected] of [
+    ['MM/DD/YYYY','12','12/19/2026, 9:45 AM'],
+    ['DD/MM/YYYY','24','19/12/2026, 09:45'],
+    ['YYYY-MM-DD','24','2026-12-19, 09:45']
+  ]) {
+    const {card,find,window,calls} = setup(t, {calendars:['calendar.family'],date_format,time_format,
+      default_view:'month_details',daily_briefing:true}, {locale:{language:'en-US',time_format:time_format === '12' ? '24' : '12'}});
+    await tick();
+    const stamp = window.eval('displayTimestamp');
+    assert.equal(stamp(card,new Date('2026-12-19T15:45:00Z'),'America/Chicago'),expected);
+    const local = stamp(card,new Date('2026-11-21T02:00:00Z'),'America/Chicago');
+    assert.match(local,/11\/20\/2026|20\/11\/2026|2026-11-20/);
+    assert.match(find('#day-events').textContent,time_format === '12' ? /8:00 PM/ : /20:00/);
+    assert.match(decodeURIComponent(calls[0]),/2026-11-01T05:00:00.000Z/);
+    find('#week-view').click();
+    assert.match(find('#week-title').textContent,/11\/16\/2026|16\/11\/2026|2026-11-16/);
+    assert.match(find('.week-range').textContent,time_format === '12' ? /9:00\sPM/ : /21:00/);
+  }
 });
 
 test('calendar appearance is optional, independent and safe to reconfigure', async t => {
@@ -1553,4 +1696,139 @@ test('unknown Month layouts warn and fall back to Standard', t => {
   const {find} = setup(t,{default_view:'month',appearance:{month_view_layout:'tiny'}});
   assert.match(find('#config-status').textContent,/appearance\.month_view_layout/);
   assert.equal(find('#month-grid').dataset.layout,undefined);
+});
+
+function calendarTimers(window) {
+  const jobs = new Map();
+  let next = 0;
+  const schedule = window.setTimeout.bind(window);
+  const clear = window.clearTimeout.bind(window);
+  window.setTimeout = (fn,ms,...args) => {
+    if (![500,20000,30000,60000,120000].includes(ms)) return schedule(fn,ms,...args);
+    jobs.set(--next,{fn,ms});
+    return next;
+  };
+  window.clearTimeout = id => { if (!jobs.delete(id)) clear(id); };
+  return {
+    count: ms => [...jobs.values()].filter(job => job.ms === ms).length,
+    fire(ms) {
+      const entry = [...jobs].find(([,job]) => job.ms === ms);
+      assert.ok(entry,'expected timer for '+ms);
+      jobs.delete(entry[0]);
+      return entry[1].fn();
+    }
+  };
+}
+
+test('Resume and HA ready signals coalesce, observe only calendar changes and stop on detach', async t => {
+  const connection = new EventTarget();
+  const {card,window,hass,calls,find} = setup(t,{calendars:['calendar.family'],default_view:'week'},{connection});
+  await tick();
+  const timers = calendarTimers(window);
+  const before = calls.length;
+  const visible = () => window.document.dispatchEvent(new window.Event('visibilitychange'));
+  Object.defineProperty(window.document,'visibilityState',{value:'hidden',configurable:true});
+  visible();
+  card.hass = {...hass,states:{...hass.states,'light.office':{state:'on'}}};
+  assert.equal(timers.count(500),0);
+  Object.defineProperty(window.document,'visibilityState',{value:'visible'});
+  visible();
+  assert.equal(timers.count(500),1);
+  window.dispatchEvent(new window.Event('online'));
+  connection.dispatchEvent(new Event('ready'));
+  assert.equal(timers.count(500),1);
+  timers.fire(500);
+  await tick();
+  assert.equal(calls.length,before+1);
+  card.hass = {...hass,states:{...hass.states,'calendar.family':{...hass.states['calendar.family'],last_updated:'2026-11-21T02:01:00Z'}}};
+  timers.fire(500);
+  await tick();
+  assert.equal(calls.length,before+2);
+  assert.match(find('#week-days').textContent,/Evening walk/);
+  connection.dispatchEvent(new Event('ready'));
+  assert.equal(timers.count(500),1);
+  card.remove();
+  connection.dispatchEvent(new Event('ready'));
+  visible();
+  assert.equal(timers.count(500),0);
+});
+
+test('A stalled calendar cannot block healthy results, override recovery or cache a denied read', async t => {
+  const {card,window,find,hass} = setup(t,{calendars:['calendar.family','calendar.school'],default_view:'week'});
+  await tick();
+  const timers = calendarTimers(window);
+  const read = hass.callApi;
+  let late;
+  const entry = summary => [{summary,start:{date:'2026-11-20'},end:{date:'2026-11-21'}}];
+  hass.callApi = async (method,path) => path.includes('calendar.school')
+    ? new Promise(resolve => { late = resolve; }) : entry('New practice');
+  const pending = card.view.loadCalendar();
+  await tick();
+  timers.fire(20000);
+  await pending;
+  const events = () => find('#week-days').textContent;
+  assert.match(events(),/New practice/);
+  assert.match(events(),/Library day/);
+  assert.match(find('#calendar-status').textContent,/School/);
+  assert.equal(timers.count(30000),1);
+  hass.callApi = async (method,path) => path.includes('calendar.school') ? entry('Updated schedule') : read(method,path);
+  find('#calendar-status button').click();
+  await tick();
+  late(entry('Stale response'));
+  await tick();
+  assert.match(events(),/Updated schedule/);
+  assert.doesNotMatch(events(),/Stale response|Library day/);
+  assert.equal(timers.count(30000),0);
+  assert.equal(find('#calendar-status').textContent,'');
+  hass.callApi = async () => { throw Error('Forbidden'); };
+  await card.view.loadCalendar();
+  assert.doesNotMatch(events(),/Updated schedule|Evening walk/);
+  await timers.fire(30000);
+  await timers.fire(60000);
+  assert.equal(timers.count(120000),1);
+  hass.callApi = read;
+  await timers.fire(120000);
+  assert.match(events(),/Library day/);
+  assert.equal(find('#calendar-status').textContent,'');
+  assert.equal(timers.count(120000),0);
+});
+
+test('Expired calendar data is removed after a timeout and pending retries are cleaned up', async t => {
+  const {card,window,find,hass} = setup(t,{calendars:['calendar.family'],default_view:'week'});
+  await tick();
+  const timers = calendarTimers(window);
+  window.Date.now = () => Date.parse('2026-11-21T02:16:00Z');
+  hass.callApi = () => new Promise(() => {});
+  const pending = card.view.loadCalendar();
+  await tick();
+  timers.fire(20000);
+  await pending;
+  assert.doesNotMatch(find('#week-days').textContent,/Evening walk/);
+  assert.equal(timers.count(30000),1);
+  card.remove();
+  assert.equal(timers.count(30000),0);
+});
+
+test('Calendar changes during a slow read queue one follow-up without starving the current result', async t => {
+  const {card,window,find,hass} = setup(t,{calendars:['calendar.family'],default_view:'week'});
+  await tick();
+  const timers = calendarTimers(window);
+  const reads = [];
+  const event = summary => [{summary,start:{date:'2026-11-20'},end:{date:'2026-11-21'}}];
+  hass.callApi = () => new Promise(resolve => reads.push(resolve));
+  const first = card.view.loadCalendar();
+  for (const state of ['on','off']) {
+    card.hass = {...hass,states:{...hass.states,'calendar.family':{state,attributes:{friendly_name:'Family'}}}};
+    timers.fire(500);
+  }
+  assert.equal(reads.length,1);
+  reads[0](event('First update'));
+  await first;
+  assert.match(find('#week-days').textContent,/First update/);
+  assert.equal(reads.length,2);
+  reads[1](event('Second update'));
+  await tick();
+  assert.match(find('#week-days').textContent,/Second update/);
+  assert.equal(reads.length,2);
+  assert.equal(timers.count(20000),0);
 });

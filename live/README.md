@@ -50,6 +50,10 @@ Google Calendar, Remote Calendar, Mealie Dinner and sports ICS calendars all use
 | `kitchen` | `false` | Show Kitchen beside Week and Month. |
 | `kitchen_mealie_link` | `true` | Show links to the Mealie meal planner and recipes in Kitchen when a Mealie URL is configured. |
 | `kitchen_school_lunch` | `false` | Show the first available school menu from today through the next six days in Kitchen. |
+| `date_format` | `auto` | Use Home Assistant regional preferences or choose `MM/DD/YYYY`, `DD/MM/YYYY` or `YYYY-MM-DD`. |
+| `time_format` | `auto` | Use Home Assistant clock preferences or choose `"12"` or `"24"`. Calendar times remain in the Home Assistant time zone. |
+| `week_height` | `auto` | Auto grows with content. Choose `compact` (300px), `balanced` (420px) or `spacious` (600px) to cap each Week row. Available viewport height below the card header can lower the cap to 180px. Day minimums (180px, 120px on phones), weather, headings and the **+N more** button take priority. Wrapped rows scroll with the page. Tap the count or day heading for the full schedule. |
+| `week_event_time` | `range` | Week bubbles show start and end times, falling back to the start in narrow columns. Choose `start` or `hidden` for a more compact view. All-day events always come first. Open the day for full details. |
 | `week_start` | `monday` | First column in both views. Choose `monday` or `sunday`. |
 | `actions` | Empty list | Up to four unique supported entity IDs. Actions support lights, switches, input booleans, scripts, buttons, input buttons, covers, and climate entities. Covers only offer opening from the closed state and ask for confirmation. |
 | `action_appearance` | Domain icon and theme fill | Map action IDs to an optional `name`, `icon`, `off_color`, and `on_color`. Use `off_color` for actions other than toggles. |
@@ -89,7 +93,11 @@ Week outlines today in the theme's primary color. When precipitation is forecast
 
 ![Week with today highlighted and precipitation on two days](../images/live/calendar-weather/week.png)
 
-Calendar events refresh every five minutes while the card is open. A separate refresh at Home Assistant midnight updates today's highlight and advances an open pane that was showing today. A pane showing a different date stays on that date. Home Assistant sends daily forecast updates through its weather subscription, and entity updates move the current-temperature marker.
+Calendar events refresh every five minutes while the card is open. The card also requests fresh events when it becomes visible again, the browser returns online, Home Assistant reconnects, or a configured calendar entity changes. These requests read Home Assistant’s calendar data. An upstream provider can still take longer to sync.
+
+If a request stalls for 20 seconds, the other calendars can still update. The card names affected calendars and offers **Retry now**. Failed reads retry after 30 seconds, then 60 seconds, then every two minutes until recovery, alongside normal polling. On timeout only, the same account and date range may keep events from a successful read less than 15 minutes old. Explicit failures clear the affected range. If an event is missing, check the legend filters and compare the same date and calendar in Home Assistant’s built-in Calendar.
+
+A separate refresh at Home Assistant midnight updates today's highlight and advances an open pane that was showing today. A pane showing a different date stays on that date. Home Assistant sends daily forecast updates through its weather subscription, and entity updates move the current-temperature marker.
 
 
 ## Household Quick Widgets
@@ -172,7 +180,7 @@ In the pull request preview, append `?frame=retro_tv&seasonal_accent=christmas_r
 
 ## AI daily briefing
 
-Select a date in Week or Month to see its schedule. Day details show potential overlaps between timed events on visible calendars, even with AI disabled. Events that meet at an endpoint and all-day events are excluded from overlap checks. When enabled, the briefing and its generation time appear above the event list. The briefing uses its own calendar list, independent of the card's legend filter. The managed briefing shows its approved calendars and flags days with events outside that list. With the YAML package, check the script's `calendar_ids` for the approved sources. Both modes use the selected date in Home Assistant's time zone. A verified empty schedule names the date. Failed calendar retrieval and AI responses that explicitly contradict a nonempty schedule show an error.
+Select a date in Week or Month to see its schedule. Day details show potential overlaps between timed events on visible calendars, even with AI disabled. Events that meet at an endpoint and all-day events are excluded from overlap checks. When enabled, the briefing and its generation time appear above the event list. The briefing uses its own calendar list, independent of the card's legend filter. Tap the dots beside **Generated** or use the keyboard to see which calendars a managed briefing used, including calendars with no events. Hover to see names. Dots match the legend, with gray for calendars absent from the card. Old results without source metadata have no dots. Refresh to generate a new result. Events outside the briefing scope trigger a warning. Date and time settings change dashboard labels. Shared AI text follows the integration language and region. With the YAML package, check the script's `calendar_ids` for the approved sources. Both modes use the selected date in Home Assistant's time zone. A verified empty schedule names the date. Failed calendar retrieval and AI responses that explicitly contradict a nonempty schedule show an error.
 
 The integration formats dates and event times for the AI using Home Assistant's configured language and country. For example, US English uses Sunday, November 22, 2026 and 3:30 PM. If the region is unavailable, the integration uses the language's default formats, with English as a fallback. The card shows the generation timestamp in the Home Assistant server time zone using your profile's language and time format. An explicit 12-hour or 24-hour profile setting overrides the locale default. The card falls back to the browser locale if Home Assistant supplies no usable language. Stored dates and timestamps continue to use ISO format.
 
