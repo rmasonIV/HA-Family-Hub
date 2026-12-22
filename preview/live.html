@@ -317,7 +317,10 @@
       'sensor.humidity':state('Living room humidity','48',{unit_of_measurement:'%'})
     },
     connection:{async subscribeMessage(callback, {type}) {
-      if (type === 'family_hub/school_lunch/subscribe') {
+      if (type === 'family_hub/briefing/subscribe') {
+        // The preview supplies a package sensor and script for the briefing.
+        callback({mode:'legacy'});
+      } else if (type === 'family_hub/school_lunch/subscribe') {
         callback({mode:'ready',menus:[
           {date:'2026-06-08',items:['Veggie wraps','Chicken sandwiches']},
           {date:'2026-06-10',items:['Baked pasta','Chicken wraps','Chickpea salad']},
@@ -448,7 +451,7 @@
     config.calendars = saved?.calendars ?? config.calendars;
     config.show_legend = saved?.show_legend ?? true;
     config.calendar_colors = saved?.calendar_colors;
-    for (const name of ['ribbon_default','profiles_ribbon_default','remember_calendar_filters',
+    for (const name of ['date_format','time_format','week_height','week_event_time','ribbon_default','profiles_ribbon_default','remember_calendar_filters',
       'kitchen','kitchen_mealie_link','kitchen_school_lunch','school_lunch_day_panel']) {
       if (saved && Object.hasOwn(saved,name)) config[name] = saved[name];
     }

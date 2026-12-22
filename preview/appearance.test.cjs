@@ -759,6 +759,8 @@ test('visual editor reads YAML-shaped options and emits independent settings', a
   const startup = page.getByRole('group',{name:'Startup defaults'});
   const actions = startup.getByLabel('Quick Actions opens');
   const profiles = startup.getByLabel('Profiles opens');
+  const dateFormat = startup.getByLabel('Date format');
+  const timeFormat = startup.getByLabel('Time format');
   const kitchen = page.getByRole('group',{name:'Kitchen',exact:true});
   const schoolLunch = page.getByRole('group',{name:'School lunch',exact:true});
   const remember = page.getByLabel('Remember calendar visibility');
@@ -767,8 +769,8 @@ test('visual editor reads YAML-shaped options and emits independent settings', a
   assert.equal(await profiles.inputValue(),'expanded');
   assert.equal(await remember.isChecked(),false);
   assert.equal(await page.getByRole('button',{name:'+ School lunch',exact:true}).count(),1);
-  await page.getByLabel('Date format',{exact:true}).selectOption('MM/DD/YYYY');
-  await page.getByLabel('Time format',{exact:true}).selectOption('12');
+  await dateFormat.selectOption('MM/DD/YYYY');
+  await timeFormat.selectOption('12');
   await profiles.selectOption('collapsed');
   await actions.selectOption('expanded');
   await remember.check();
@@ -778,8 +780,8 @@ test('visual editor reads YAML-shaped options and emits independent settings', a
   await page.reload();
   await page.getByText('Preview card settings',{exact:true}).click();
 
-  assert.equal(await page.getByLabel('Date format',{exact:true}).inputValue(),'MM/DD/YYYY');
-  assert.equal(await page.getByLabel('Time format',{exact:true}).inputValue(),'12');
+  assert.equal(await dateFormat.inputValue(),'MM/DD/YYYY');
+  assert.equal(await timeFormat.inputValue(),'12');
   assert.equal(await actions.inputValue(),'expanded');
   assert.equal(await profiles.inputValue(),'collapsed');
   assert.equal(await remember.isChecked(),true);
