@@ -47,7 +47,9 @@ appearance:
   seasonal_accent: christmas_retro
 ```
 
-Both settings default to `off`. Set either one to `off` or omit it to use the other by itself. The Retro TV frame adds woodgrain, ivory trim, brass detailing, and rabbit-ear antennas around the calendar. Retro Christmas adds two small holly sprigs along the upper edge. The accents stay visible until you turn them off. Both use static CSS and embedded SVG. [See complete card configuration examples](live/README.md#calendar-appearance).
+**Month View Layout** also lets you choose shorter rows or prioritize the current week. See [layout options](live/README.md#calendar-appearance).
+
+Both decorative settings default to `off`. Set either one to `off` or omit it to use the other by itself. The Retro TV frame adds woodgrain, ivory trim, brass detailing, and rabbit-ear antennas around the calendar. Retro Christmas adds two small holly sprigs along the upper edge. The accents stay visible until you turn them off. Both use static CSS and embedded SVG. [See complete card configuration examples](live/README.md#calendar-appearance).
 
 ## A look around
 

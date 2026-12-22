@@ -61,6 +61,7 @@ Google Calendar, Remote Calendar, Mealie Dinner and sports ICS calendars all use
 | `school_lunch_day_panel` | `false` | Show School lunch in Week and Month day details. |
 | `widget_layout` | `grid` | Responsive side-by-side cards. Use `wide` for a full-width stack at every size. |
 | `appearance.frame` | `off` | `retro_tv` surrounds the calendar with a woodgrain TV frame. |
+| `appearance.month_view_layout` | `standard` | Week row sizing in Month and Month with details. Choose `standard`, `compact` or `adaptive`. |
 | `appearance.seasonal_accent` | `off` | `christmas_retro` adds static holly sprigs to the upper perimeter. |
 
 In the visual editor, open **Calendars** and check **Pin to legend** for your most-used calendars. Use **Legend position** to order the pins independently of the calendar list. **Maximum primary calendars** defaults to four. Existing YAML pin lists are honored in their listed order. The legend keeps one row and places any pins that do not fit alongside unpinned calendars in **Other Calendars**. For example, **Other (8/10)** means eight of the ten calendars in the dialog are currently visible.
@@ -146,7 +147,7 @@ This release creates one event at a time. If a save cannot be verified, check th
 
 ## Calendar appearance
 
-Choose **Frame** and **Seasonal accent** under **Calendar appearance** in the visual editor, or edit the card YAML.
+Choose **Month View Layout**, **Frame** and **Seasonal accent** under **Calendar appearance** in the visual editor, or edit the card YAML.
 
 ```yaml
 type: custom:family-hub-live
@@ -156,7 +157,14 @@ default_view: month
 appearance:
   frame: retro_tv
   seasonal_accent: christmas_retro
+  month_view_layout: adaptive
 ```
+
+- **Standard** keeps the original row heights and shows up to three events per day.
+- **Compact** uses shorter, equal rows in every month to make room for widgets.
+- **Adaptive** gives the current week the most space, upcoming weeks less and completed weeks the least. It follows Home Assistant’s local date and `week_start`. Selecting a day keeps the same priorities. Other months use Standard until you return.
+
+Compact and Adaptive show as many events as fit. Tap a day with **+N more** to see its full schedule. On small displays the dashboard can scroll to keep day buttons usable.
 
 Set `seasonal_accent: off` to keep the TV frame year-round, or use `frame: off` for holly with a thin green outline. Omitting `appearance` turns both options off. Seasonal accents are selected manually. The decoration scales with the card width, and Quick Actions and Quick Widgets sit outside it.
 

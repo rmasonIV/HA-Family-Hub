@@ -588,13 +588,19 @@ test('visual editor changes one appearance setting and preserves the other card 
   const config = {appearance:{frame:'retro_tv', seasonal_accent:'christmas_retro'}, daily_briefing:true};
   editor.setConfig(config);
   editor.hass = hass;
-  const [frame, accent] = [...editor.querySelectorAll('fieldset')].find(
+  const [frame, accent, layout] = [...editor.querySelectorAll('fieldset')].find(
     fieldset => fieldset.querySelector('legend').textContent === 'Calendar appearance'
   ).querySelectorAll('select');
   assert.equal(frame.value, 'retro_tv');
   assert.equal(accent.value, 'christmas_retro');
   let saved;
   editor.addEventListener('config-changed', event => { saved = event.detail.config; });
+  assert.equal(layout.value, 'standard');
+  layout.value = 'adaptive';
+  layout.onchange();
+  assert.equal(saved.appearance.month_view_layout, 'adaptive');
+  editor.setConfig(saved);
+  assert.equal(editor.querySelector('option[value="adaptive"]').parentElement.value, 'adaptive');
   frame.value = 'off';
   frame.onchange();
   assert.equal(saved.appearance.frame, 'off');
@@ -1514,4 +1520,37 @@ test('precipitation converts HA units, preserves temperature bars and distinguis
   assert.equal(find('.day .precip'),null);
   find('.weather-button').click();
   assert.doesNotMatch(find('#forecast-summary').textContent,/Accumulation|chance/);
+});
+
+test('Adaptive follows HA weeks, partial rows and month navigation independently of selection', async t => {
+  for (const week_start of ['sunday','monday']) {
+    const {card,window,find} = setup(t, {default_view:'month',week_start,appearance:{month_view_layout:'adaptive'}});
+    const grid = find('#month-grid');
+    const tracks = () => grid.style.gridTemplateRows;
+    const original = tracks();
+    assert.equal(grid.style.getPropertyValue('--weeks'),week_start === 'sunday' ? '5' : '6');
+    find('[data-day="1"]').click();
+    assert.equal(tracks(),original);
+    find('#close-day').click();
+    for (const direction of ['next','previous']) {
+      find('#'+direction+'-month').click();
+      assert.equal(grid.dataset.layout,undefined);
+      assert.equal(tracks(),'');
+      find(direction === 'next' ? '#previous-month' : '#next-month').click();
+      assert.equal(tracks(),original);
+    }
+    window.Date.now = () => Date.parse('2026-11-22T06:01:00Z');
+    await card.view.loadCalendar();
+    assert.equal(tracks() !== original,week_start === 'sunday');
+    window.Date.now = () => Date.parse('2027-02-01T06:01:00Z');
+    await card.view.loadCalendar();
+    assert.equal(grid.style.getPropertyValue('--weeks'),week_start === 'monday' ? '4' : '5');
+    assert.ok(tracks().startsWith('auto minmax(96px,1.6fr)'));
+  }
+});
+
+test('unknown Month layouts warn and fall back to Standard', t => {
+  const {find} = setup(t,{default_view:'month',appearance:{month_view_layout:'tiny'}});
+  assert.match(find('#config-status').textContent,/appearance\.month_view_layout/);
+  assert.equal(find('#month-grid').dataset.layout,undefined);
 });
