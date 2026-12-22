@@ -759,6 +759,8 @@ test('visual editor reads YAML-shaped options and emits independent settings', a
   const startup = page.getByRole('group',{name:'Startup defaults'});
   const actions = startup.getByLabel('Quick Actions opens');
   const profiles = startup.getByLabel('Profiles opens');
+  const dateFormat = startup.getByLabel('Date format');
+  const timeFormat = startup.getByLabel('Time format');
   const kitchen = page.getByRole('group',{name:'Kitchen',exact:true});
   const schoolLunch = page.getByRole('group',{name:'School lunch',exact:true});
   const remember = page.getByLabel('Remember calendar visibility');
@@ -767,6 +769,8 @@ test('visual editor reads YAML-shaped options and emits independent settings', a
   assert.equal(await profiles.inputValue(),'expanded');
   assert.equal(await remember.isChecked(),false);
   assert.equal(await page.getByRole('button',{name:'+ School lunch',exact:true}).count(),1);
+  await dateFormat.selectOption('MM/DD/YYYY');
+  await timeFormat.selectOption('12');
   await profiles.selectOption('collapsed');
   await actions.selectOption('expanded');
   await remember.check();
@@ -776,6 +780,8 @@ test('visual editor reads YAML-shaped options and emits independent settings', a
   await page.reload();
   await page.getByText('Preview card settings',{exact:true}).click();
 
+  assert.equal(await dateFormat.inputValue(),'MM/DD/YYYY');
+  assert.equal(await timeFormat.inputValue(),'12');
   assert.equal(await actions.inputValue(),'expanded');
   assert.equal(await profiles.inputValue(),'collapsed');
   assert.equal(await remember.isChecked(),true);
@@ -861,4 +867,24 @@ test('Month layouts size whole weeks and keep event counts through panel changes
       assert.deepEqual(await heights(),before);
     }
   }
+});
+
+test('Briefing source names open with keyboard and touch on a narrow display', async t => {
+  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:320,height:640},hasTouch:true});
+  await page.route(/^https?:/, route => route.abort());
+  await page.goto(url.href + '&briefing');
+  await page.locator('#month-grid .event').first().waitFor();
+  await page.locator('[data-day="10"]').tap();
+  const footer = page.locator('#day-details .briefing-footer');
+  const summary = footer.locator('summary');
+  await summary.waitFor();
+  assert.equal(await summary.locator('.briefing-dot').count(),4);
+  assert.equal(await footer.locator('ul').isVisible(),false);
+  await summary.press('Enter');
+  assert.match(await footer.locator('ul').innerText(),/calendar.community/);
+  assert.ok(await footer.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+  await summary.tap();
+  assert.equal(await footer.locator('ul').isVisible(),false);
 });

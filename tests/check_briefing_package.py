@@ -57,6 +57,7 @@ async def run(folder):
         assert hass.states.get(SENSOR).state == today.isoformat()
         empty = await generate()
         assert empty['text'].startswith('No events'), empty
+        assert today.isoformat() not in empty['text']
         assert not calls
         sensor = hass.states.get(SENSOR)
         assert sensor.state == today.isoformat()
